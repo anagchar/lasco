@@ -2,6 +2,8 @@
 #   conda env create -f environment.yml        (or: micromamba create -f environment.yml)
 #   conda activate lasco
 #   pip install ./python && R CMD INSTALL .
+#   install -m 0755 inst/scripts/call_scn.R inst/scripts/plot_cells.R "$CONDA_PREFIX/bin/"   (scripts on the PATH;
+#   repeat after every new R CMD INSTALL .)
 name: lasco
 channels:
   - conda-forge

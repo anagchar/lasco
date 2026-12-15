@@ -36,15 +36,20 @@ Conda (from a checkout):
 git clone https://github.com/ljwharbers/lasco && cd lasco
 conda env create -f environment.yml && conda activate lasco      # or micromamba
 pip install ./python && R CMD INSTALL .
+install -m 0755 inst/scripts/call_scn.R inst/scripts/plot_cells.R "$CONDA_PREFIX/bin/"   # call_scn.R, plot_cells.R on the PATH
 bash tools/smoke_test.sh                                            # end-to-end check (tiny BAM, simulated data)
 ```
+
+The `install` line copies the two command-line scripts into the environment; repeat it after every new
+`R CMD INSTALL .` (the copy does not update itself). The container has them on the PATH already.
 
 To reproduce results exactly, use the container of the release: per-cell calls are identical across
 installations, but the chromatin-kNN pooled calls depend slightly on the BLAS and `irlba` versions.
 
 From source into existing installations: `pip install ./python` (Python >= 3.10) and, in R (>= 4.2),
 `install.packages("pak"); pak::pak("ljwharbers/lasco")` (Bioconductor dependencies: rhdf5, Rsamtools). A `tabix` on
-the PATH speeds up reading the fragment table.
+the PATH speeds up reading the fragment table. There the scripts are not on the PATH: their path is
+`system.file("scripts", "call_scn.R", package = "lasco")` (and `"plot_cells.R"`); run them with `Rscript <path>`.
 
 ## Quick start
 
@@ -64,19 +69,26 @@ lasco run --bam sample.bam --barcodes barcodes.tsv.gz --fasta GRCh38.fa \
 #    a sample of several libraries: extract each, then join them (cells <barcode>-<label>; cell_meta.tsv with the
 #    normal library's cells flat, for --cell-meta)
 #    lasco combine extract/rep1 extract/rep2 extract/normal --labels R1,R2,N --normal N --out extract/joint
-
-# 3. calling
-CALL=$(Rscript -e 'cat(system.file("scripts", "call_scn.R", package = "lasco"))')   # in the container: call_scn.R
-Rscript $CALL --dir results/sample/extract --out results/sample/caller --sex female --mode normal --null-cells select
 ```
 
-or in R:
+3a. calling on the command line (then the track plots of every cell):
+
+```bash
+call_scn.R --dir results/sample/extract --out results/sample/caller --sex female --mode normal --null-cells select
+plot_cells.R --run results/sample/caller
+```
+
+3b. or in R:
 
 ```r
 library(lasco)
-res = call_scn("results/sample/extract", mode = "tumour", sex = "male")
+res = call_scn("results/sample/extract", mode = "normal", sex = "female", null_cells = "select")
 write_lasco(res, "results/sample/caller")
+# track plots: cell_features() + cell_tracks() + plot_cells_pdf(), see vignette("lasco")
 ```
+
+Both write the same run (read back with `read_lasco()`), so you can switch between them at any step; the section
+"Two routes: command line or R" of `vignette("lasco")` lists every step with its command and its R function.
 
 Documentation: https://ljwharbers.github.io/lasco/, or in R `vignette("lasco")` (overview and a run on simulated data), `vignette("lasco-inputs")` (input
 requirements, phasing recipe, extraction, cell metadata), `vignette("lasco-outputs")` (result tables).
