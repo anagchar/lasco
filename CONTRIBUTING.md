@@ -31,7 +31,8 @@ dependency goes into `DESCRIPTION` or `python/pyproject.toml` and into `environm
   them, then runs `call_scn.R` on a simulated sample, and checks the outputs. `--extract-only` runs the extractor part
   alone (no R needed); `LASCO_BIN` replaces the `lasco` command (e.g.
   `LASCO_BIN="python -m lasco.cli"` with `PYTHONPATH=python/src`). The container workflow runs it inside
-  the image.
+  the image. The documentation writes `call_scn.R` / `plot_cells.R` as commands on the PATH (the container; a conda
+  environment with the `install` line of the README); the smoke test falls back to their `system.file()` path.
 - `R CMD check --no-manual` before a pull request that changes documentation, `DESCRIPTION` or vignettes.
 
 ## House rules

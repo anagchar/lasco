@@ -12,6 +12,12 @@
   do not fit the DNA; different VCFs are not reconciled. The outputs are staged inside `--out` and moved into place
   at the end, so a refused or failed combine leaves `--out` as it was. The cDNA layers are combined too when every input holds one; `lasco
   combine-cdna` combines layers kept in other directories. The extraction format version is unchanged.
+* **Documentation: command line or R.** `vignette("lasco")` has a section "Two routes: command line or R" with every
+  step and its command and R function: the whole workflow runs on the command line (`lasco`, then `call_scn.R` and
+  `plot_cells.R`), or the extraction on the command line and the rest in R, and a run written by either route reads
+  back with `read_lasco()` (`plot_cells.R` works on a run written from R). The README's quick start shows both, and
+  its conda install puts `call_scn.R` and `plot_cells.R` on the PATH (`install -m 0755 inst/scripts/call_scn.R
+  inst/scripts/plot_cells.R "$CONDA_PREFIX/bin/"`, after every `R CMD INSTALL .`), as the container does.
 * **Documentation: phasing.** The phasing section of `vignette("lasco-inputs")` now states what matters for a
   chromosome-scale phase, its switch error rate, with the routes measured on the COLO829BL cell line against a phased
   assembly: WhatsHap, SHAPEIT4 with the read phase sets and WhatsHap again 0.121 %; an earlier longphase + SHAPEIT4
