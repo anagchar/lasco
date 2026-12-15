@@ -70,6 +70,11 @@ runs the smoke test in it and uploads the image's resolved package versions (art
 (and on manual runs) it pushes the tested image to `ghcr.io/ljwharbers/lasco`. `.github/workflows/pkgdown.yaml`
 deploys the documentation site on pushes to `main` and on releases.
 
+`.github/workflows/claude-review.yaml` reviews pull requests with Claude and posts inline comments and a summary,
+following `REVIEW.md`. It runs when a pull request from a branch of this repository is opened, reopened or marked
+ready for review (drafts wait); a maintainer comment `@claude review` re-runs it on any pull request, including one
+from a fork. It is not part of `ci-ok`.
+
 ## Release checklist
 
 1. On a branch: set the versions to the plain release `X.Y.Z` in `DESCRIPTION` (`Version:`) and
