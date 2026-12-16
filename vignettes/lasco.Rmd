@@ -33,9 +33,9 @@ Two modes:
 ## The workflow
 
 1. **Phase** the heterozygous SNPs of the sample (e.g. Clair3 + longphase on the pooled BAM) and select them with
-   `lasco select-hets`. Normal tissue needs one phase set per chromosome, and its switch error rate decides how many
-   per-cell losses and copy-neutral LOH normal mode finds; tumour mode can use the blocks as they are. The recipe is
-   in `vignette("lasco-inputs")`, the measured routes and limits in `vignette("lasco-phasing")`.
+   `lasco select-hets`. For normal tissue, one phase set per chromosome is recommended, and its switch error rate
+   decides how many per-cell losses and copy-neutral LOH normal mode finds; tumour mode can use the blocks as they
+   are. The recipe is in `vignette("lasco-inputs")`, the measured routes and limits in `vignette("lasco-phasing")`.
 2. **Extract** with `lasco run`: per-cell 100 kb bin counts, a fragment table with the haplotype of every fragment,
    and per-cell QC. Several libraries of one sample are extracted one at a time and joined with `lasco combine`.
 3. **Call** on the command line (`call_scn.R`) or in R (`call_scn()`); both write the same run (see

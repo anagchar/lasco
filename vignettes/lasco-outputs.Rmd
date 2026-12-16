@@ -129,7 +129,9 @@ thresholds of their `sd_class` (column `borrowed_from`, present when a run has e
 model](lasco-calling-details.html#one-copy-model-of-male-sex-chromosomes-normal-mode-opt-in)).
 
 `null_fit.tsv`: the depth null (Student-t per class x stratum, `kind` `depth_t`) and the allelic overdispersion `rho`
-(`allelic_rho`). Tumour mode adds the null of the per-cell confirmation: `depth_t_confirm` (always the input depth t)
+(`allelic_rho`). Normal mode adds `allelic_rho_window`, the overdispersion of the windowed allele term, when that term
+is computed. A `reference_thr` row (column `thr`) is written when the null fit holds a single reference threshold.
+Tumour mode adds the null of the per-cell confirmation: `depth_t_confirm` (always the input depth t)
 and `allelic_rho_confirm` (refitted on the reference pool with `ref_null = "rho"`, else the input rho).
 
 `false_calls.tsv` (normal mode), per class x stratum: `n_null` null rows, `n_called` and `per_1000` false calls of
