@@ -56,6 +56,11 @@ The allele channel needs heterozygous SNPs phased within the sample. Call and ph
 cells (the "pseudobulk" BAM). Steps 1-4 give read-backed phase blocks, which tumour mode can use as they are; for
 normal mode, one phase set per chromosome is recommended (steps 5-6).
 
+The recipes need samtools, bcftools, Clair3 and longphase, and for normal tissue also WhatsHap and SHAPEIT4. Only
+samtools and bcftools are in the LASCO container and `environment.yml`: install the others separately or use their own
+images. Step 4 and step 6 read the `--loci` file of the [reference panel](#reference-panel-and-the-loci-file): make it
+first.
+
 ### Base recipe: Clair3 and longphase
 
 One recipe that works for ONT R10.4.1 data:

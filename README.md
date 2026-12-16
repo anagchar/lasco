@@ -25,6 +25,9 @@ apptainer pull docker://ghcr.io/ljwharbers/lasco:0.2.0
 apptainer exec lasco_0.2.0.sif lasco --help
 ```
 
+This README and the documentation site describe the development version on `main`, which may have options newer than
+the latest release (here 0.2.0; see [NEWS](https://github.com/ljwharbers/lasco/blob/main/NEWS.md)).
+
 Conda (from a checkout):
 
 ```bash
@@ -45,20 +48,26 @@ the PATH speeds up reading the fragment table). How the scripts are then reached
 ## Quick start
 
 ```bash
-# 1. phase: Clair3 + longphase on the pooled BAM, then select the phased heterozygous SNPs
-lasco select-hets --vcf sample.longphase.vcf.gz --loci 1kGP_autosomes.sites.vcf.gz --out het_phased.vcf.gz
-# 2. extract: every chromosome in parallel, then merge (tumour mode: --snps het_phased.vcf.gz)
+# 1. phase the heterozygous SNPs of the sample on the pooled BAM (recipe: Preparing inputs), then select them
+lasco select-hets --vcf sample.phased.vcf.gz --loci 1kGP_autosomes.sites.vcf.gz --out het.vcf.gz
+# 2. extract: every chromosome in parallel, then merge
 lasco run --bam sample.bam --barcodes barcodes.tsv.gz --fasta GRCh38.fa \
-    --snps het_chromscale.vcf.gz --phased --out results/sample/extract --jobs 8
-# 3. call, then the track plots of every cell
+    --snps het.vcf.gz --phased --out results/sample/extract --jobs 8
+# 3. call (tumour: --mode tumour, without --null-cells), then the track plots of every cell
 call_scn.R --dir results/sample/extract --out results/sample/caller --sex female --mode normal --null-cells select
 plot_cells.R --run results/sample/caller
 ```
 
-Normal tissue needs one phase set per chromosome, with the lowest switch error rate you can get: the recipe in
-[Preparing inputs](https://ljwharbers.github.io/lasco/articles/lasco-inputs.html) gives `het_chromscale.vcf.gz`.
+- Step 1 needs Clair3 and longphase (tumour), plus WhatsHap and SHAPEIT4 with a reference panel (normal tissue:
+  one phase set per chromosome, with the lowest switch error rate you can get). They are not in the container or
+  `environment.yml`; the commands are in
+  [Preparing inputs](https://ljwharbers.github.io/lasco/articles/lasco-inputs.html).
+- `--null-cells select` lets the caller select the copy-number neutral cells that set the thresholds.
+- Results are in the `--out` directory (`events.tsv`, `calls.tsv`, ...; see
+  [Output files and columns](https://ljwharbers.github.io/lasco/articles/lasco-outputs.html)), the plots in its
+  `cell_plots/`.
 
-Step 3 in R writes the same run (read back with `read_lasco()`), so you can switch routes at any step:
+Step 3 in R writes the same run (read back with `read_lasco()`), so you can switch between the two at step 3 or later:
 
 ```r
 library(lasco)
@@ -83,9 +92,7 @@ At https://ljwharbers.github.io/lasco/ (in R: `vignette("lasco")`, `vignette("la
 
 Scope: GRCh38 / hg38 with `chr` names; Linux and macOS.
 
-Releases up to 0.1.1 were made under the previous package name (e.g. `ghcr.io/ljwharbers/scphasedcn:0.1.1`). This
-README and the documentation site describe the development version on `main`, which may have options newer than the
-latest release (here 0.2.0; see [NEWS](https://github.com/ljwharbers/lasco/blob/main/NEWS.md)). Per-cell calls are
+Releases up to 0.1.1 were made under the previous package name (e.g. `ghcr.io/ljwharbers/scphasedcn:0.1.1`). Per-cell calls are
 identical across installations, but the chromatin-kNN pooled calls depend slightly on the BLAS and `irlba` versions:
 to reproduce results exactly, use the container of the release.
 

@@ -155,7 +155,7 @@ plot_cells.R --run results/tumour/caller
 call_scn.R --help
 ```
 
-Both routes write the same files, which read back with `read_lasco()`, so you can switch at any step. `plot_cells.R`
+Both routes write the same files, which read back with `read_lasco()`, so you can switch between them at any of these steps. `plot_cells.R`
 also works on a run written from R: it takes the extraction directory and the sex from the `dir:` and `sex:` lines of
 the run's `NOTES.md`, which `call_scn()` records and `write_lasco()` writes.
 

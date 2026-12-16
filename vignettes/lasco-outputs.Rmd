@@ -81,8 +81,9 @@ the better allelic fit) another gain. NA on uncalled rows, pools and depth-only 
 
 ## Events
 
-`events.tsv` merges a cell's overlapping called regions into events, grouped by label: one row per event, with its
-extent, `state` and top region. Normal mode adds:
+`events.tsv` merges a cell's overlapping called regions of one `state` into events, one row per event: `cell`,
+`chrom`, `start`, `end`, `state`, `top_region`, `score` (the score of the top
+region), `level`, `top_class` and `n_regions` (the called regions merged). Normal mode adds:
 
 | column | meaning |
 |---|---|
