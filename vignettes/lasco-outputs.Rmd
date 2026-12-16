@@ -1,8 +1,8 @@
 ---
-title: "Outputs: the result object and tables"
+title: "Output files and columns"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Outputs: the result object and tables}
+  %\VignetteIndexEntry{Output files and columns}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -12,19 +12,20 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
 `call_scn()` returns a `lasco` object; `write_lasco(res, out)` writes it as flat tables (the command line does
-both). `read_lasco(out)` reads a written run back.
+both). `read_lasco(out)` reads a written run back. The rules behind the columns are in
+`vignette("lasco-calling-details")`.
 
 ## Files
 
 | file | content |
 |---|---|
 | `cells.tsv` | one row per called cell: cell type, depth stratum, null cell flag, `n_calls`, `n_events`, and the `multiplet` flag (normal mode always; tumour mode when `multiplets` are given: the cells above its `multiplet_prob`); tumour mode adds `clone`, `posterior`, `doublet_like`, `ref_pool` |
-| `calls.tsv` | per cell x region calls (normal mode: the called rows; tumour mode: every clone row and every per-cell inherited / confirmed row) |
-| `pooled_calls.tsv` | normal mode: called rows of the cell pools (named `event` regions only with `pool_events`, off by default: experimental, not calibrated per event); about 1 in 1,000 pool rows is called under the null, see [Windowed allele term](#windowed-allele-term-normal-mode) |
-| `events.tsv` | a cell's overlapping called regions merged into events (normal mode: with `null_cell`, `p`, `q`, `null_borrowed`; `q` is descriptive, not a false discovery rate, see [False-event load](#false-event-load-normal-mode)) |
-| `thresholds.tsv` | the null thresholds per score, region class and depth stratum (and cross-validation fold); named `event` regions have no null rows of their own and use the thresholds of their `sd_class` (column `borrowed_from`, present when a run has events; the pooled ones only with `pool_events`) |
-| `regions.tsv` | the regions scored (arms, chromosomes, 5-50 Mb tiles, events; tumour mode also clone pieces); see below |
-| `null_fit.tsv` | the depth null (Student-t per class x stratum) and the allelic overdispersion `rho`; tumour mode adds the null of the per-cell confirmation: `depth_t_confirm` (always the input depth t) and `allelic_rho_confirm` (refitted on the reference pool with `ref_null = "rho"`, else the input rho) |
+| `calls.tsv` | per cell x region calls (normal mode: the called rows; tumour mode: every clone row and every per-cell inherited / confirmed row); see [Calls](#calls) |
+| `pooled_calls.tsv` | normal mode: called rows of the cell pools; a screen, see [Reading the results](#reading-the-results). Named `event` regions only with `pool_events` (off by default: experimental, not calibrated per event) |
+| `events.tsv` | a cell's overlapping called regions merged into events; see [Events](#events) |
+| `thresholds.tsv` | the null thresholds per score, region class and depth stratum |
+| `regions.tsv` | the regions scored (arms, chromosomes, 5-50 Mb tiles, events; tumour mode also clone pieces) |
+| `null_fit.tsv` | the depth null and the allelic overdispersion `rho` |
 | `false_calls.tsv`, `false_events.tsv` | normal mode: the realised false-call rate on the null cells |
 | `expected_false.tsv` | normal mode: expected false calls and events per class x state (`event_fdr()`; lower bounds) |
 | `null_selection_check.tsv` | normal mode with `call_scn(null_check = TRUE)` / `--null-check`: the selection-free check of the per-cell null (`null_selection_check()`) |
@@ -35,7 +36,7 @@ both). `read_lasco(out)` reads a written run back.
 | `NOTES.md` | the run notes (inputs, steps, run time, package version) |
 | `result.rds` | the object without the large `scores` / `features` tables |
 | `scores.tsv.gz`, `features.tsv.gz` | optional (`write_scores`, `write_features`; large) |
-| `cdna_support.tsv` | tumour mode with `call_scn.R --cdna`: cDNA allelic support of the clone events (`cdna_support()`, [below](#cdna-support-of-clone-events-tumour-mode-opt-in)) |
+| `cdna_support.tsv` | tumour mode with `call_scn.R --cdna`: cDNA allelic support of the clone events (`cdna_support()`); see [cDNA support](#cdna-support-tumour-mode-opt-in) |
 
 ## Calls
 
@@ -44,244 +45,100 @@ both). `read_lasco(out)` reads a written run back.
 | `cell` | the cell (normal mode pools: the pool id; tumour mode clone rows: the clone) |
 | `region`, `class`, `chrom`, `start`, `end` | the region (0-based, half-open) and its class: `arm`, `chrom`, `5Mb` ... `50Mb`, `event` |
 | `state` | `loss` (1:0), `gain` (2:1), `cnloh` (2:0, copy-neutral LOH), `gain_as`, `amp`, `del`, `neutral`, or a clone state label |
-| `score`, `thr`, `called` | the region score (a log-likelihood ratio against neutral), its null threshold and `score > max(thr, 0)`: a call needs both the threshold and a positive score, so a negative null threshold (possible in classes with many allele votes) never calls a row on which neutral is at least as likely; `thr` is the null quantile itself. Exception: a window gain (the window gain rule, the default on chromosome-scale phasing, see [below](#per-cell-gains-by-depth-and-the-windowed-allele-term-normal-mode)) is called because it passed that rule; its `score` / `thr` stay the combined score and its threshold, which it need not exceed |
+| `score`, `thr` | the region score (a log-likelihood ratio against neutral) and its null threshold (`thr` is the null quantile itself) |
+| `called` | `score > max(thr, 0)`: a call needs both the threshold and a positive score, so a negative null threshold (possible in classes with many allele votes) never calls a row on which neutral is at least as likely. A window gain is called by the [window gain rule](lasco-calling-details.html#window-gain-rule-normal-mode) and need not exceed `thr` |
 | `level` | `cell`, `pool` or `clone` |
 | `source` | `cell` (the cell's own evidence), `inherited` (from its clone or pool) or `confirmed` (a clone call the cell's own evidence confirms) |
 | `reportable` | the call survives the nesting rules (e.g. a chromosome gain is not reported inside a stronger nested arm loss) |
-| `resolved` | normal mode, per cell: why `resolve_nested()` changed the row (NA = unchanged): `no_depth` (a chromosome / event gain without depth support), `nested <region> <state>` (a gain explained by a stronger nested loss / CN-LOH), `replaces <region> gain` (the nested call made reportable in its place); with `loh_label: "z"` (the default) also `label <old> > <new>` (an LOH row relabelled by depth, appended with `; ` to an earlier text); with the window gain rule also `window gain` (`window gain (was <state>)` when the row was called as another state), `score gain, window support` (a chromosome gain of the combined score confirmed by the rule's second tier), `no window gain` (a called gain that neither tier confirms: not reportable) and `extent <arm>` (a chromosome window gain, or a tile across the arm boundary, reported at an arm's extent: not reportable); with `loh_label: "z"` also `label <old> > <new> (nested in <region>)` (a label taken from a larger LOH row of the cell, see [LOH labels](#loh-labels-normal-mode)) |
-| `gate_z`, `gate_thr` | normal mode with `gain_gate: "z"`: on the gated chromosome / event gains, the depth z and its threshold (the larger of the midpoint between neutral and the gain shift and the `gain_gate_q` quantile of the depth null); a gain has depth support when `gate_z > gate_thr`. With the default `gain_gate: "dl"` the gate is the sign of the gain depth log-likelihood ratio (z above the midpoint) and these columns are absent. With the window gain rule they hold the depth condition of that rule (at `gain_window_q`) on every row in its scope |
-| `wg`, `wg_f` | normal mode with the window gain rule (`gain_rule: "auto"`, the default, on features with the gain window columns, or `"window"`): on the rows in the rule's scope, the windowed gain LLR (the largest over the gain fractions) and the fraction that gives it; NA on other rows, absent under the score rule |
-| `label_z_dn`, `label_z_up` | normal mode with `loh_label: "z"` (the default): on the called per-cell loss / CN-LOH rows with allele votes, the depth bounds of their label (see [LOH labels](#loh-labels-normal-mode)); NA on other rows, absent with `loh_label: "score"` |
-| `config` | normal mode with `loh_label: "z"` (the default) or the window gain rule: the nominal copy-number configuration of the label of a called per-cell row: `1:0` loss, `2:0` cnloh, `3:0` a gain relabelled from an LOH row or a window gain with complete LOH, `2:1` / `3:1` / `4:1` a window gain by its best gain fraction (2/3, 3/4, 0.8), `2:1` / `3:1` (the gain row with the better allelic fit) another gain; NA on uncalled rows, pools and depth-only regions (male chrX / chrY). Events carry the `config` of their top region. Absent with `loh_label: "score"` under the score gain rule |
-| `z`, `f`, `n_hap` | normal mode, cell rows: depth z, major-haplotype fraction and molecule votes of the cell in the region (not in tumour mode) |
-| `stratum` | normal mode, cell rows: the cell's depth stratum (clean fragments; `<20k`, `20-50k`, `>=50k`; not in tumour mode) |
-| `p`, `q`, `null_borrowed` | normal mode, tested per-cell rows: the empirical p-value against the null rows, the row-level Benjamini-Hochberg q-value (descriptive: not a false discovery rate, not a filter) and whether the row's chromosome (chrX) or class has no null rows of its own (see below); NA on other rows |
+| `resolved` | normal mode, per cell: why a rule changed the row (NA = unchanged); values below |
+| `gate_z`, `gate_thr` | normal mode with `gain_gate: "z"` or the window gain rule: the depth z of a gated gain and its bound; a gain has depth support when `gate_z > gate_thr` ([rule](lasco-calling-details.html#the-score-rule-and-the-gain-depth-gate)) |
+| `wg`, `wg_f` | normal mode with the window gain rule: on the rows in its scope, the windowed gain LLR (the largest over the gain fractions) and the fraction that gives it; NA on other rows, absent under the score rule ([rule](lasco-calling-details.html#first-tier-depth-and-windowed-gain-llr)) |
+| `label_z_dn`, `label_z_up` | normal mode with `loh_label: "z"` (the default): on the called per-cell loss / CN-LOH rows with allele votes, the depth bounds of their label ([LOH labels](lasco-calling-details.html#loh-labels-normal-mode)); NA on other rows, absent with `loh_label: "score"` |
+| `config` | normal mode with `loh_label: "z"` (the default) or the window gain rule: the nominal copy-number configuration of the label of a called per-cell row; values below |
+| `z`, `f`, `n_hap` | normal mode, cell rows: depth z, major-haplotype fraction and molecule votes of the cell in the region |
+| `stratum` | normal mode, cell rows: the cell's depth stratum (clean fragments; `<20k`, `20-50k`, `>=50k`) |
+| `p`, `q`, `null_borrowed` | normal mode, tested per-cell rows: the empirical p-value against the null rows, the row-level Benjamini-Hochberg q-value (descriptive: not a false discovery rate, not a filter) and whether the row's chromosome (chrX) or class has no null rows of its own ([False-event load](lasco-calling-details.html#false-event-load-normal-mode)); NA on other rows |
 | `confident` | tumour mode: the cell's clone assignment is confident |
 
-## Regions, features and thresholds of male sex chromosomes
+Values of `resolved`, appended with `; ` when a row gets more than one:
 
-`regions.tsv` holds one row per scored region: `region`, `class`, `sd_class` (the class whose null regions give the
-cell's null SD), `chrom`, `start`, `end`, `n_bins` / `n_use` (all / usable 100 kb bins inside), `eligible`, `null_region`
-(autosomal arm, chromosome and tile regions that give null rows) and `allelic_ok` (FALSE on a male's chrX / chrY, which
-are depth-only). The features table (`features.tsv.gz`) repeats these per cell with the depth (`x`, `e`, `log2ratio`,
-`sd_null`, `z`) and allele (`nA`, `nB`, `n_hap`, `n_blocks`, `f`, `orient`) columns.
+- from the nesting rule (`resolve_nested()`): `no_depth` (a chromosome / event gain without depth support),
+  `nested <region> <state>` (a gain explained by a stronger nested loss / CN-LOH), `replaces <region> gain` (the
+  nested call made reportable in its place);
+- with `loh_label: "z"` (the default): `label <old> > <new>` (an LOH row relabelled by depth) and
+  `label <old> > <new> (nested in <region>)` (a label taken from a larger LOH row of the cell; see
+  [LOH labels](lasco-calling-details.html#loh-labels-normal-mode));
+- with the window gain rule: `window gain` (`window gain (was <state>)` when the row was called as another state),
+  `score gain, window support` (a chromosome gain of the combined score confirmed by the rule's second tier),
+  `no window gain` (a called gain that neither tier confirms: not reportable) and `extent <arm>` (a chromosome window
+  gain, or a tile across the arm boundary, reported at an arm's extent: not reportable); see
+  [Window gain rule](lasco-calling-details.html#window-gain-rule-normal-mode).
 
-With the opt-in one-copy model of normal mode (`params$haploid_model = TRUE`, males) the usable chrY bins are scored
-too (chromosome and tile regions; the bundled hg38 centromere table has no chrY row, so no chrY arms), and both tables
-get a column `ploidy`: 1 on chrX / chrY (one copy is the neutral state there), 2 elsewhere. Rows with `ploidy` 1 are
-scored with a complete loss and a 1 -> 2 gain (`params$haploid_shifts`) and a one-sided depth term, so loss of Y and
-male X gains / losses are called per cell. Their per-cell thresholds have their own rows in `thresholds.tsv`: column
-`sexgrp` is `X` / `Y` for them and `A` for the autosomal rows (pooled thresholds use the same column for their sex
-groups), and `null_source` says where they come from: `autosomal_depth_only` (the autosomal null rows scored
-depth-only as one-copy rows; `params$haploid_thr`, the default) or `autosomal` (the autosomal `s_comb` thresholds).
-Rows with `ploidy` 1 are depth-only (`allelic_ok` FALSE): the LOH labels, the nested label inheritance and the window
-gain rule (below) leave their loss / gain calls as scored (`config` NA), and they are not tested by `event_fdr()`
-(`p`, `q` and `null_borrowed` NA; because `q` is computed over all tested rows, the `q` of the other rows differs from
-a run without the option, while everything else on the autosomes is identical). chrY is not pooled, and the chrX pools
-keep the two-copy scores. With the opt-in `gain_gate: "z"` the depth gate of a one-copy row uses its one-copy gain
-shift on its scaled z.
-Without the option there is no `ploidy` column, no chrY region and no `sexgrp` on the per-cell thresholds.
+Values of `config`: `1:0` loss, `2:0` cnloh, `3:0` a gain relabelled from an LOH row or a window gain with complete
+LOH, `2:1` / `3:1` / `4:1` a window gain by its best gain fraction (2/3, 3/4, 0.8), `2:1` / `3:1` (the gain row with
+the better allelic fit) another gain. NA on uncalled rows, pools and depth-only regions (male chrX / chrY). Absent with
+`loh_label: "score"` under the score gain rule.
 
-## LOH labels (normal mode)
+## Events
 
-In the normal state set, loss (1:0) and CN-LOH (2:0) are scored on the same near-complete-LOH allelic row, so with
-`loh_label: "score"` (the rule of earlier versions) the label of an LOH call is the sign of the loss depth term, and
-there is no allele-specific gain state: a region with complete LOH and clearly raised depth (3:0 or more) is reported
-as CN-LOH. By default (`loh_label: "z"`, a `normal:` key of the caller config, or `caller_normal(loh_label = )`), each
-called per-cell loss / CN-LOH row with allele votes is relabelled by its depth z against the depth null of its class
-and depth stratum (`resolve_loh_label()`):
-
-- `gain` when z is above `label_z_up`, the larger of the midpoint between neutral and the gain shift and the
-  `loh_label_q` (0.80) quantile of the depth null; its `config` is `3:0`, complete LOH with raised depth: three or
-  more copies of one haplotype;
-- `loss` when z is below `label_z_dn`, the smaller of the midpoint between neutral and the loss shift and the
-  `1 - loh_label_q` quantile;
-- `cnloh` otherwise.
-
-The step adds and removes no call: scores, thresholds, `called`, `reportable`, `p` and `q` stay as they are (a
-relabelled arm or 50 Mb gain stays reportable). Labels, events (grouped by label), the per-state false events and the
-expected false calls / events follow the new labels. It works per cell: pooled calls keep their labels, and
-depth-only regions (male chrX / chrY) and rows without votes are not relabelled. Up to `1 - loh_label_q` of true CN-LOH
-rows with null depth are labelled gain by chance, and as many loss (20 % each at the default 0.80, fewer where the
-midpoint to the gain or loss shift is the larger bound); the default was chosen on real data. On the other side, a true loss whose z is not below `label_z_dn` (a cell with a large
-null spread, e.g. a highly aneuploid cell, or a weak depth contrast) is labelled CN-LOH. The run notes count the
-relabelled rows per direction.
-
-Each row is labelled on its own z, so the nested rows of one event could disagree: the z of a small region is noisier
-and, for regions picked for their allelic signal, biased upwards, so under a chromosome-wide CN-LOH some 20 Mb tiles
-would be labelled gain and one event reported as several. The last label step therefore lets nested rows inherit
-(`inherit_loh_label()`). The LOH family is the called per-cell rows of chromosomes, arms, 50 Mb and 20 Mb tiles whose
-label and `config` are `loss` 1:0, `cnloh` 2:0 or `gain` 3:0 (a relabelled LOH row, or a window gain with complete
-LOH). Per cell and chromosome, from the largest row down, a family row that lies within a larger called, reportable
-family row (nested as for the events: coordinates contained, a row without coordinates only in its chromosome) takes
-the label and `config` of the smallest such row, which was decided before it. The exception is a decisive
-sub-event: an arm or 50 Mb row whose own label is loss or gain and whose z passes the bound of that label at the
-stricter null quantile 0.99 (an arm loss within a chromosome-wide CN-LOH) keeps its label, and the tiles within it
-follow it. A 20 Mb row always inherits. `resolved` gets `label <old> > <new> (nested in <region>)`; a row relabelled
-by its own z and changed back carries both texts. Scores, `called` and `reportable` stay as they are, so the events
-then carry one label per event. A run note counts the inherited labels and the decisive rows kept. Because the
-larger row decides, a chromosome labelled gain by chance (about `1 - loh_label_q` of null-depth CN-LOH chromosomes)
-passes that label to its arms and tiles: the event is one gain instead of a CN-LOH with some gain tiles.
-
-## Per-cell gains by depth and the windowed allele term (normal mode)
-
-Under the score rule (`gain_rule: "score"`, the rule of earlier versions) a per-cell gain is a row whose best state is
-gain and whose combined score (depth plus the oriented allele term at f 2/3 or 3/4) passes its threshold, and only
-chromosome gains are reportable per cell. On chromosome-scale phasing the switch errors of the population phase pull
-the oriented allele fraction of a large region towards 0.5, so a gain with clear depth support scores far below its
-threshold; and the bounded Student-t depth term falls again for large z. By default (`gain_rule: "auto"`, a `normal:`
-key of the caller config, or `caller_normal(gain_rule = )`) a run whose features carry the gain window columns
-(chromosome-scale phasing, below) uses the window rule instead (`gain_rule: "window"` asks for it explicitly): a
-per-cell row of a chromosome, arm, 50 Mb or 20 Mb tile (autosomal, with allele votes) is a reportable gain when both
-
-- its depth z is above `gate_thr`, the larger of the midpoint between neutral and the gain shift and the
-  `gain_window_q` (0.99) quantile of the depth null of its class and depth stratum, and
-- its windowed gain LLR `wg` is above `gain_window_min` (15): the mirrored beta-binomial LLR of the 1 Mb window x
-  phase-set units, as for `wal_f980` below, at the gain fractions 2/3, 3/4 and 0.8 (columns `wag_f667`, `wag_f750`,
-  `wag_f800` of the features), the largest of the three.
-
-No empirical threshold is involved. Such a row becomes a called, reportable gain whatever its best state was
-(neutral rows are added to the calls; complete LOH with raised depth, called CN-LOH, becomes a gain with `config`
-`3:0`).
-
-A second tier confirms whole-chromosome gains that the combined score calls. The windowed LLR sums one mirrored LLR
-per window; at f 2/3 each window carries little information, so a 2:1 gain of a small chromosome (20-30 Mb, a few
-hundred votes) reaches a `wg` of only a few units even when the oriented allele term, with a correct population
-phase, calls it clearly. Score-called chromosome gains on real data, on the other hand, are mostly artefacts of the
-oriented term: on a normal control few of those that pass the depth bound had any windowed support. A chromosome row
-is therefore also a reportable gain (`resolved` `score gain, window support`) when all of
-
-- the combined score calls it a gain (best state gain, score above `max(thr, 0)`: the oriented allele term),
-- its depth z is above the same `gate_thr`, and
-- its `wg` is above `gain_window_min2` (3): weak orientation-free support, which an artefact of the oriented term
-  mostly does not have.
-
-Two allelic witnesses (oriented and windowed) and the depth bound are needed; arms and tiles have no second tier (on
-real controls it would let many unsupported score calls through). `gain_window_min2: 15` (the value of
-`gain_window_min`) or `Inf` switches the tier off. A lower `gain_window_min2` recovers more small 2:1 chromosome
-gains when the population phase is right and admits more score-called gains without orientation-free support (the
-null windowed LLR of such rows exceeds 3 about four times as often as 5); 5 is the stricter setting. A second-tier gain has the `config` of a window gain (the fraction
-of its `wg`, or `3:0` by its LOH window term).
-A called gain in the rule's scope that passes neither tier is no longer reportable (`resolved` `no window gain`).
-This replaces the reportable chromosome gains of the score rule and the depth gate of the nesting rule
-(`resolve_gains`, `gain_gate`) for them; with the window rule, arm, 50 Mb and 20 Mb gains are reportable per cell,
-through this rule only. chrX, depth-only rows and named events keep the score rule. Scores, thresholds, null cells and
-pools do not change.
-
-The gain fractions are a parameter of the features, `win_f_gain` (default `[0.667, 0.75, 0.8]`: a value within 0.0005
-of the fraction `a / (a + b)` of a copy-number configuration is taken as that exact fraction, so these are 2/3, 3/4
-and 0.8). `cell_features()` computes their columns with the windowed allele term, i.e. on chromosome-scale phasing
-(tumour mode does not compute them). Without them (block phasing, `win_allelic: false`, `win_f_gain: []`, or
-precomputed features built by an earlier version) `gain_rule: "auto"` uses the score rule, without a warning; so it
-does when the features carry the columns but their orientation is not the chromosome-scale one (`win_allelic: true`
-forced on block phasing, where a 1 Mb x phase-set unit holds one or two molecules and the windowed term has almost
-no power). The orientation is the features' phasing record (`orientation` `chromosome`, the condition under which
-`win_allelic: "auto"` computes the windowed term), else their `orient` labels (`anchored`). The run
-notes say which rule ran and why (`per-cell gain rule "window" (gain_rule "auto": ...)`), the result records it in
-`null_fit$resolved_gain_rule` (requested, resolved rule, reason), and `params.yaml` keeps the requested `"auto"` with
-the resolved rule as a comment on that line. `gain_rule: "window"` asked for explicitly falls back the same way, with a
-warning; with `win_f_gain: []` `call_scn()` then sets `[2/3, 0.75, 0.8]` itself when it builds the features.
-
-Under the null model of the windowed LLR, `P(W > t) <= exp(-t)` per fraction, so a null row passes with probability
-at most about `(1 - gain_window_q) x 3 x exp(-15)`; `event_fdr()` gives a window gain the p-value
-`(1 - gain_window_q) x min(1, 3 exp(-wg))`, and the 20 Mb rows then count among the tested rows. A second-tier gain
-is a call of the combined score: it keeps the conformal p-value of its score. The model bound
-assumes independent votes inside a window, which mild allelic skews of normal cells at gain fractions can break,
-so the realised rate on the null rows is reported as well: `false_calls.tsv` `n_window_gain` (either tier; of them
-`n_window_gain2` of the second tier) and `window_gain_per_1000` per class and depth stratum, `summary.tsv` `false_calls | <class>|window_gain_per_1000`, and
-the gain rows of `expected_false.tsv`. The null cells are selected on the combined scores, so a cell with a real gain
-that the scores do not call can be a null cell, and its window gains then count in these rates: on such data they are
-upper bounds that include real gains. The run notes count the window gains by class, the second-tier chromosome
-gains, the score-based gains the rule switched off and the chromosome gains reported at arm level (below). A window gain keeps its combined `score` and
-`thr`, so its `score` (and that of an event whose top region it is) can be below `thr`, even negative.
-
-Extent: a gain of one arm also passes on the whole chromosome row, and the event (the largest called region) would
-extend over the chromosome. A chromosome window gain (of either tier) is therefore not reportable (it stays called; `resolved` gets
-`extent <arm>`, e.g. `window gain; extent chr2q`) when exactly one of its two arm rows passes the rule and the other
-arm shows no gain: its z is not above its own bound of the depth condition, (with `loh_label: "z"`) it was not
-labelled gain by its z as an LOH row, and no passing 50 Mb / 20 Mb window gain lies within it. The passing arm then reports the gain, and passing 50 Mb / 20 Mb tiles
-across the arm boundary (overlapping the arm, not within it) are switched off with the chromosome, so the gain is one
-event. When the other arm carries a depth gain but fails only the allele condition (e.g. few votes), or has no usable
-row (an acrocentric or ineligible p arm), the chromosome stays reportable. The step (`window_gain_extent()`) runs
-after the LOH labels and before the label inheritance, which takes labels only from reportable rows and changes no
-`reportable` flag, so neither undoes the other. A chromosome reported at arm level has `p = 1` in `event_fdr()`, as
-any row that is not reportable. The rule is not applied between an arm and its 50 Mb tiles, which are not aligned
-with the arms.
-
-Limits: the rule needs chromosome-scale phasing (without the windowed term there are no gain columns); its recall is
-limited by the per-cell depth noise (the depth condition) and, for 2:1 gains of a few tens of Mb, by the votes per
-window.
-
-## Results of earlier versions (normal mode)
-
-The depth labels of LOH calls and the window gain rule are the defaults: on real data they recovered more events
-with independent support (raw depth, a phase-switch-tolerant allelic test) and reported fewer events without it, and on
-a normal control fewer per-cell events at unchanged loss / CN-LOH rates. Three options restore the per-cell calls of earlier
-versions: in a copy of `caller.yaml` (`--caller-config`) `win_f_gain: []` and, in its `normal:` block,
-`loh_label: "score"` and `gain_rule: "score"`; in R `params$win_f_gain = numeric()` and
-`caller_args = list(loh_label = "score", gain_rule = "score")` for `call_scn()` (or the two arguments of
-`caller_normal()`). The calls, events, thresholds, null cells and scores are then those of the earlier version, without
-the `config`, `label_z_*`, `wg` / `wg_f` columns and the `wag_f*` feature columns. With precomputed features that carry
-the gain window columns, `loh_label: "score"` and `gain_rule: "score"` give the earlier calls (the columns are then not
-used; the scores keep them as extra columns).
-
-## Windowed allele term (normal mode)
-
-With chromosome-scale (hybrid) phasing, `cell_features()` adds five columns (two with `win_f_gain: []`) to the features (`features.tsv.gz`, and the
-scores in `scores.tsv.gz`), on the autosomal regions that have allele votes:
+`events.tsv` merges a cell's overlapping called regions into events, grouped by label: one row per event, with its
+extent, `state` and top region. Normal mode adds:
 
 | column | meaning |
 |---|---|
-| `wal_f980` | windowed LLR of near-complete LOH (f = 0.98) against 1:1: the sum, over the cell's 1 Mb window x phase-set units in the region, of the mirrored beta-binomial log-likelihood ratio (`window_allelic_features()`). The phase is trusted only inside a unit, so an LOH that no other cell carries is not cancelled by population-phase switches. Large positive values are LOH; a balanced region is strongly negative; 0 = no unit with two or more votes |
+| `config` | the `config` of the event's top region |
+| `p`, `q`, `null_borrowed` | those of the event's top region; `q` is descriptive, not a false discovery rate ([Two limits of q](lasco-calling-details.html#two-limits-of-q)) |
+| `null_cell` | the event is in a selected null cell |
+
+## Regions and features
+
+`regions.tsv` holds one row per scored region:
+
+| column | meaning |
+|---|---|
+| `region`, `class`, `chrom`, `start`, `end` | the region and its class |
+| `sd_class` | the class whose null regions give the cell's null SD |
+| `n_bins`, `n_use`, `eligible` | all / usable 100 kb bins inside, and whether the region is eligible (`?region_set`) |
+| `null_region` | autosomal arm, chromosome and tile regions that give null rows |
+| `allelic_ok` | FALSE on a male's chrX / chrY, which are depth-only |
+| `ploidy` | only with the opt-in one-copy model (`params$haploid_model = TRUE`, males): 1 on chrX / chrY, 2 elsewhere ([One-copy model](lasco-calling-details.html#one-copy-model-of-male-sex-chromosomes-normal-mode-opt-in)) |
+
+The features table (`features.tsv.gz`) repeats these per cell with the depth columns (`x`, `e`, `log2ratio`,
+`sd_null`, `z`), the allele columns (`nA`, `nB`, `n_hap`, `n_blocks`, `f`, `orient`) and, with chromosome-scale
+(hybrid) phasing, the windowed allele term on the autosomal regions that have allele votes
+([Windowed allele term](lasco-calling-details.html#windowed-allele-term-normal-mode)):
+
+| column | meaning |
+|---|---|
+| `wal_f980` | windowed LLR of near-complete LOH (f = 0.98) against 1:1, summed over the cell's 1 Mb window x phase-set units in the region. Large positive values are LOH; a balanced region is strongly negative; 0 = no unit with two or more votes |
 | `n_win` | units with at least two votes |
 | `wag_f667`, `wag_f750`, `wag_f800` | with `win_f_gain` (the default; none with `win_f_gain: []`), for the window gain rule: the same windowed LLR at the gain fractions 2/3, 3/4 and 0.8, from the same units, overdispersion and masked windows; the scores and the null-cell guard do not use them |
 
-The column is NA on chrX (female X-inactivation; `win_chrx`) and on depth-only regions, and it is absent with
-block-only phasing. On the per-cell loss and CN-LOH rows, `caller_normal()` uses the better of the oriented and the
-windowed LLR (`win_score`), where the windowed LLR is above `win_min` (15). Below that value, a weak window value of a
-normal cell would only take up the per-row null budget.
+The windowed columns are NA on chrX (female X-inactivation; `win_chrx`) and on depth-only regions, and absent with
+block-only phasing. `scores.tsv.gz` holds the same columns plus the scores.
 
-Pooled calls use the windowed term too: in a pool, the allele term of the loss and CN-LOH rows at f = 0.98 is the
-sum of the members' `wal_f980` in place of the oriented term that switch errors flatten, for the test pools, their
-leave-one-out scores and the null pools alike. A member whose value is NA (chrX, depth-only regions) keeps its
-oriented term, as in the per-cell scores. The gain rows stay oriented, and so do the loss and CN-LOH rows at the
-attenuated fractions of `states_normal: normal_att` (the pool takes the better row). The rule applies when the per-cell
-scores use the windowed term (`win_score` not `none`) and the phasing orientation is chromosome-scale; the
-orientation is one per run, so in a run where some chromosomes are block-phased those take the windowed term too.
-With block-only phasing pooled scores stay oriented. The per-cell scores (`ar_*` columns included), thresholds and
-calls do not depend on the pooled rule. Pooled gain calls can change with it, although their rows stay oriented: the
-region scales and pooled thresholds are fitted on the best state of the null pools, which can now be a windowed loss
-or CN-LOH row.
+## Thresholds and the null
 
-The windowed term leaves out the 1 Mb subwindows whose votes over all cells share an allelic bias (`win_bias_max`),
-which also hides an LOH that more than about 20 % (CN-LOH) to 33 % (loss) of the cells carry on the same population
-haplotype. On those subwindows a pooled loss or CN-LOH of such a high-prevalence event has no allele evidence (a
-pooled loss keeps its depth term). The run notes give the number of masked subwindows.
+`thresholds.tsv`: one row per score (`score`), region class, depth stratum and cross-validation fold (`fold`; 0 =
+trained on all null rows), with the null quantile `q`, the threshold `thr`, the number of null rows `n_null` and
+`pooled_fallback` (a group with too few null rows took the threshold pooled over strata). Normal mode: `level` (cell or
+pool); tumour mode: `hyp` (the clone hypothesis). Named `event` regions have no null rows of their own and use the
+thresholds of their `sd_class` (column `borrowed_from`, present when a run has events; the pooled ones only with
+`pool_events`). With the one-copy model, `sexgrp` and `null_source` key the thresholds of chrX / chrY ([One-copy
+model](lasco-calling-details.html#one-copy-model-of-male-sex-chromosomes-normal-mode-opt-in)).
 
-`pooled_calls.tsv` is a screen, not a list of findings: at the default threshold up to about 1 pooled row in 1,000 is
-called in the null pools, so a sample with about two million pool rows (the kNN pools add one pool per cell in every
-region) has about two thousand such calls even without any shared event. Pooled rows have no `p` or `q` (those are
-computed for per-cell rows only); rank them by `score`, the standardised score their threshold applies to, with
-`s_comb_llr` beside it.
+`null_fit.tsv`: the depth null (Student-t per class x stratum, `kind` `depth_t`) and the allelic overdispersion `rho`
+(`allelic_rho`). Tumour mode adds the null of the per-cell confirmation: `depth_t_confirm` (always the input depth t)
+and `allelic_rho_confirm` (refitted on the reference pool with `ref_null = "rho"`, else the input rho).
 
-The guard below keeps every selected null cell under about 9.2 on its chromosome and arm rows, so the windowed term
-never raises a null row of those classes. The null false-call rates in `false_calls.tsv` are therefore those of the
-oriented scores, and they cannot show false calls of the windowed term. Those calls are controlled by `win_min` and by
-the model bound `P(W > 15) <= 3e-7` per row. The selection-free null check (`call_scn(null_check = TRUE)`) does count
-them, as an upper bound.
+`false_calls.tsv` (normal mode), per class x stratum: `n_null` null rows, `n_called` and `per_1000` false calls of
+the combined score; with the window gain rule `n_window_gain` (null rows passing the rule, either tier; of them
+`n_window_gain2` of the second tier) and `window_gain_per_1000`
+([Null rate of window gains](lasco-calling-details.html#null-rate-of-window-gains)). `false_events.tsv`: per state,
+`n_cells`, `arm_calls_per_cell` and `frac_cells`, the false arm events of the null cells.
 
-The null-cell selection excludes cells whose windowed LLR exceeds the selection's `exp(-t)` bound on any autosomal
-chromosome or arm (`null_win_guard`). The run notes give how many cells this guard took out, and the overdispersion
-and masked windows of the term.
-
-## False-event load (normal mode)
-
-Normal mode calls a cell-region when its score exceeds the 1 / 1,000 quantile of the null rows of its class and depth
-stratum (`null_q`). The budget is per cell-region, and a cell has about a hundred reportable rows (chromosomes, arms,
-50 Mb tiles; with the window gain rule also 20 Mb gains), so among thousands of cells a run carries a predictable number of false per-cell events. `event_fdr()`
-(run by `call_scn()`) makes that number visible; it changes no call, threshold or score.
-
-**Expected false calls and events** (`expected_false.tsv`, one row per class x state x chromosome group):
+`expected_false.tsv` (normal mode), one row per class x state x chromosome group. These are lower bounds
+([why](lasco-calling-details.html#why-the-expected-false-counts-are-lower-bounds)).
 
 | column | meaning |
 |---|---|
@@ -293,143 +150,87 @@ stratum (`null_q`). The budget is per cell-region, and a cell has about a hundre
 | `n_called`, `n_events` | reportable called rows of this state; events whose top region is of this class and state |
 | `n_null`, `n_null_called`, `n_null_events`, `null_per_1000` | null rows of the class, how many of them are reportable calls of this state (fold-cross-validated thresholds, policy and gain gate applied as for every cell), how many null-cell events have such a top region, and the call rate per 1,000 null rows |
 | `expected_false_calls`, `expected_false_events` | the null rate per depth stratum x `n_rows` of that stratum, summed over the strata; `_lo` / `_hi`: 95 % Poisson interval of the null count |
-| `false_frac_calls`, `false_frac_events` | expected false / called (capped at 1): the implied false proportion (a lower bound, see below) |
+| `false_frac_calls`, `false_frac_events` | expected false / called (capped at 1): the implied false proportion (a lower bound) |
 
-These are **lower bounds**. Every row counts as a null hypothesis, but the null rate is measured on the selected null
-cells, which were chosen for having no chromosome or arm call at a stricter threshold (`select_null_cells()`). Their
-rows are cleaner than those of an unselected normal cell; when the parametric selection null is too thin (shared
-allelic bias, noisier cells), the selection truncates the null tail and the realised false rate of the other cells is
-higher. chrX rows (and their events) take the autosomal rate, which ignores X-inactivation driven allelic imbalance in
-females. `summary.tsv` carries the headline: `events | cell_events_in_null_cells` (events found in the null cells
-themselves; their chrX is not screened), `events | expected_false_cell_events` (and per chromosome group),
-`events | expected_false_cell_event_fraction`, `calls | expected_false_reportable_cell_calls`.
+`null_selection_check.tsv` (normal mode with `call_scn(null_check = TRUE)` / `--null-check`;
+[method](lasco-calling-details.html#selection-free-null-check-normal-mode)), per class x stratum (and `all`):
 
-**p- and q-values.** For every tested per-cell row (classes reportable per cell, plus 20 Mb rows promoted by the
-nesting rule, and with the window gain rule the 20 Mb rows) `p` compares the score of a *reportable* call (the score when the row would be reportable if called,
-else minus infinity) with the same statistic on the null rows of the row's threshold group, in the
-cross-validation folds its threshold was trained on: `p = (1 + #{null >= score}) / (n + 1)` (a conformal p-value).
-A named `event` region borrows the thresholds of its `sd_class`, and its rows are compared with the same null rows
-(those of the sd_class group and folds), scored as event rows would be (`null_borrowed = TRUE`).
-With `n` null rows `p` cannot go below `1 / (n + 1)`; a strong event would then get a q-value that only reflects how
-many other events are as strong (with `m` tests no single event can reach a q below about `m / (n + 1)`, which is
-above 1 on real data). Beyond the (51st) largest null score of the group, `p` therefore follows an exponential tail
-fitted to the top 50 null scores times the reportable share of that tail (`event_fdr(tail = "none")` gives the plain
-conformal p-value; `summary.tsv` `events | empirical_p_floor` reports the floor). `q` is the Benjamini-Hochberg
-q-value over all tested rows, called or not. In `events.tsv`, `p` / `q` / `null_borrowed` are those of the event's
-top region and `null_cell` says whether the event is in a selected null cell. **`q` is a descriptive column: it is
-not a false discovery rate and must not be used as a filter.** Two independent limits make it too small, and no
-event-level q-value is computed:
+| column | meaning |
+|---|---|
+| `n_rows`, `n_exceed`, `per_1000` | measured rows, exceedances, and exceedances per 1,000 rows (an upper bound of the null rate) |
+| `lo_per_1000`, `hi_per_1000` | 95 % Clopper-Pearson interval (rows of one cell overlap, so the interval is somewhat narrow) |
+| `nominal_per_1000` | `1000 x (1 - null_q)` |
+| `insample_rows`, `insample_exceed`, `insample_per_1000` | the cross-validated rate on the selection half of the same passes |
+| `cv_per_1000` | the run's own in-sample rate (`false_calls.tsv`) |
 
-- *Relative to the selected null.* `p`, and the exponential tail beyond the largest null scores, are computed against
-  the selected null cells. The selection removes the cells with the heaviest tails (e.g. cells with more allelic
-  overdispersion than modelled), so for cells like those `p` is too small and the tail model extrapolates a truncated
-  distribution; the tail is conservative only for a correctly specified null with light tails. In a sample where
-  part of the cells are noisier than the null cells, the default tail can give false events a small `q` that
-  `event_fdr(tail = "none")` does not (on a simulated null in which 10 % of the cells had a higher allelic
-  overdispersion, 28 events reached `q` < 0.05, all false; none with `tail = "none"`); compare the two when the null
-  is in doubt.
-- *Rows, not events.* Benjamini-Hochberg runs over rows, and one real event usually rejects several nested rows
-  (chromosome, arms, tiles), while rows of one cell are positively dependent. A cut on `q` in `events.tsv` is
-  therefore not an event-level false discovery rate: the share of false events below the cut can be well above it
-  (in a simulation with 300 planted chromosome losses in 3,000 cells, 12 % of the events with `q` < 0.05 were
-  false). The same holds for `summary.tsv` `events | cell_events_q_below_0.05`, a descriptive count of events at a
-  row-level `q`.
+## Clone tables (tumour mode)
 
-**Selection-free check** (`null_selection_check.tsv`, `call_scn(null_check = TRUE)` / `--null-check`; it costs about
-one more scoring pass). The autosomes are split into odd and even chromosomes; null cells are selected on one half
-only, thresholds are trained as usual on that half's null rows, and exceedances are counted on the other half of the
-same cells, rows that neither the selection nor the thresholds saw; then the halves swap. Per class x stratum (and
-`all`): `n_rows`, `n_exceed`, `per_1000` with a 95 % Clopper-Pearson interval (`lo_per_1000`, `hi_per_1000`; rows of
-one cell overlap, so the interval is somewhat narrow), `nominal_per_1000` (`1000 x (1 - null_q)`),
-`insample_per_1000` (the cross-validated rate on the selection half of the same passes) and `cv_per_1000` (the
-run's own in-sample rate, `false_calls.tsv`). Cells are selected on one half only, so a cell with a real event on
-the measured half stays in and that event's rows count as exceedances: `per_1000` is the null rate plus the rate of
-real events on the measured half, an upper bound of the null rate. A rate clearly above the nominal and in-sample
-rates has two possible causes: a selected null that is cleaner than the cells it is applied to (the expected false
-counts above are then too low), or real events. Read it next to the share of cells with a called event (`cells.tsv`
-`n_events`, `summary.tsv`): in a sample without real events the excess measures the selection; in a sample with
-them it is an upper bound. The halves carry different chromosomes, so a class whose regions differ in their null
-spread shows up here as well.
+`clone_segments.tsv`, per clone and segment (the clone `N0` is the fixed normal clone):
 
-## Clone segments (tumour mode)
+| column | meaning |
+|---|---|
+| `chrom`, `start`, `end`, `n_win` | the segment and its 1 Mb windows |
+| `nA`, `nB` | the pooled oriented votes |
+| `cn`, `state` | the total copy number and the allele-specific state (`1:1`, `1:0`, `2:1`, `2:0`, `3:1`, ...): absolute copy numbers |
+| `log2`, `f` | depth relative to the clone's median depth; major-haplotype fraction |
+| `llr`, `confident` | the segment's LLR and whether it is confident |
+| `label` | neutral, loss, cnloh, gain, gain_as, amp, del, relative to the diploid normal ([Clone baseline](lasco-calling-details.html#clone-baseline-and-ploidy-tumour-mode)); `imbalance` with `depth_ok` FALSE |
+| `ploidy` | 1 on a male's chrX / chrY |
+| `depth_ok` | with `gain_support` > 0: the depth of an imbalanced gain shows the extra copy |
 
-`clone_segments.tsv`: per clone and segment `chrom`, `start`, `end`, `n_win` (1 Mb windows), the pooled oriented votes
-`nA`, `nB`, the total copy number `cn`, the allele-specific state (`1:1`, `1:0`, `2:1`, `2:0`, `3:1`, ...), `log2`
-(depth relative to the clone's median depth), `f` (major-haplotype fraction), `llr`, `confident`, `label` (neutral, loss,
-cnloh, gain, gain_as, amp, del) and `ploidy` (1 on a male's chrX / chrY). The clone `N0` is the fixed normal clone.
-States are absolute copy numbers: with the default `ploidy = "fit"` (`clone_defaults()`) each clone's baseline, the copy
-number of its median depth, is fitted from depth and alleles together (`baseline` in `clones.tsv`), so a near-triploid
-clone has `2:1` where its depth is at the median. `label` stays relative to the diploid normal at any baseline: `2:1` is
-a gain, `1:1` neutral, `2:2` amp. A clone with a baseline above 2 therefore has non-neutral segments, and per-cell calls,
-over most of its genome. With `ploidy = 2` every clone has the diploid baseline (the behaviour up to 0.1.x: a
-near-triploid clone is then fitted on a compressed scale, 2:2 as 1:1). With `gain_support` > 0 a column `depth_ok` is
-added: an imbalanced gain whose depth, measured against the region's offset in the other clones, does not show the extra
-copy keeps its allelic state with `label` `imbalance` and `depth_ok` FALSE. This is usually a clone that mixes cells
-with LOH and heterozygous cells. MEDICC2 input (`medicc2_pieces()`) treats it as the least imbalanced state with the
-clone's integer baseline of copies (1:1 at baseline 2, 2:1 at 3, 2:2 at 4, 3:2 at 5): no extra copy where the depth
-does not show one.
+`clones.tsv`, one row per clone:
 
-`clones.tsv`: one row per clone: `n_cells` (cells whose likelihood-best clone it is), `n_assigned` (of them with
-posterior >= `min_post` and not doublet-like), `n_members` (the members its states were fitted on), the fit parameters
-`c` (depth contrast: the log2 depth shift of a state is `c * log2(cn / baseline)`), `a` (attenuation of the oriented
-haplotype fraction), `rho` and `s_sys` (window-level overdispersion and systematic depth noise), `baseline` (the copy
-number of the clone's median depth: fitted with `ploidy = "fit"`, else the given `ploidy`; 2 for `N0`), `ploidy` (the
-mean copy number over the clone's autosomal segments, weighted by length), `normal` (a normal clone of the reference
-pool), `trunk` and `doublet` (a doublet clone, dissolved: flagged as a mixture of two other clones by an EM round
-since the clone ids were last numbered; it has no segments or assigned cells, and its other columns are empty; every
-doublet flag of the run, also of earlier clone ids, is in the result's `null_fit$clones$doublet_log`). A clone whose `c` sits at the lower bound of its grid (0.6) is
-named in the run notes: its depth scale is not determined by the data, and its states can be off by one copy.
+| column | meaning |
+|---|---|
+| `n_cells` | cells whose likelihood-best clone it is |
+| `n_assigned` | of them with posterior >= `min_post` and not doublet-like |
+| `n_members` | the members its states were fitted on |
+| `c` | depth contrast: the log2 depth shift of a state is `c * log2(cn / baseline)` |
+| `a` | attenuation of the oriented haplotype fraction |
+| `rho`, `s_sys` | window-level overdispersion and systematic depth noise |
+| `baseline` | the copy number of the clone's median depth: fitted with `ploidy = "fit"`, else the given `ploidy`; 2 for `N0` |
+| `ploidy` | the mean copy number over the clone's autosomal segments, weighted by length |
+| `normal` | a normal clone of the reference pool |
+| `trunk` | the clone's trunk |
+| `doublet` | a doublet clone, dissolved: flagged as a mixture of two other clones by an EM round since the clone ids were last numbered; it has no segments or assigned cells, and its other columns are empty; every doublet flag of the run, also of earlier clone ids, is in the result's `null_fit$clones$doublet_log` |
 
-`assignments.tsv`: per cell the likelihood-best clone, its `posterior`, the margin to the second clone, whether the cell
-looks like a doublet of two clones (`doublet_like`, `pair`, `p_mix`), and `confident` (posterior >= 0.9, not
-doublet-like).
+`assignments.tsv`, per cell: the likelihood-best `clone`, its `posterior`, the margin to the second clone
+(`ll_margin`), whether the cell looks like a doublet of two clones (`doublet_like`, `pair`, `p_mix`), and `confident`
+(posterior >= 0.9, not doublet-like).
 
-## cDNA support of clone events (tumour mode, opt-in)
+## cDNA support (tumour mode, opt-in)
 
-`cdna_support(result, dir, cdna)` (command line: `call_scn.R --cdna <alleles_cdna.h5ad>`, which writes
-`cdna_support.tsv` next to `clone_segments.tsv` and adds a run-notes line with the realised null rate) tests each
-allelic clone event in the cDNA alleles of the same nuclei (extractor commands `alleles-cdna` / `merge-cdna`, see the
-inputs vignette). Without the flag nothing changes. `cdna_support.tsv` belongs to the segments it was computed on:
-writing a result into that directory again (`write_lasco()`, or `call_scn.R` without `--cdna`) removes it. A
-result without events gives a header-only table.
+Switch it on with `call_scn.R --cdna <alleles_cdna.h5ad>` (tumour mode), or in R with `cdna_support(result, dir, cdna)`.
+The command line writes `cdna_support.tsv` next to `clone_segments.tsv` and
+adds a run-notes line with the realised null rate. The cDNA alleles of the same nuclei come from the extractor commands
+`alleles-cdna` / `merge-cdna` (`vignette("lasco-inputs")`). Without the flag nothing changes. `cdna_support.tsv`
+belongs to the segments it was computed on: writing a result into that directory again (`write_lasco()`, or
+`call_scn.R` without `--cdna`) removes it. A result without events gives a header-only table.
 
-What is tested. Events: the non-neutral clone segments with an allelic expectation (state `a:b` with `a != b`) on the
-autosomes, at least 10 Mb (`min_size`); identical segments of several clones are one event. Carriers: the confident,
-non-doublet cells of the carrying clone(s); comparison: the reference pool (else the normal clone, else the other
-clones), in every case only cells of clones balanced over the event (all their segments there `a == b`). Units are
-phase sets capped at 100 kb, oriented to the carriers' DNA major haplotype. The statistic is the carriers' cDNA fraction
-of that haplotype (`f_cdna_carriers`) minus the comparison cells' fraction on the same units (`f_cdna_comparison`), one
-vote per UMI per unit.
+One row per allelic clone event ([test](lasco-calling-details.html#cdna-support-test-tumour-mode)):
 
-The null. The same statistic on non-overlapping tiles of 5, 10, 20 and 50 Mb (`null_sizes`) on the event's null
-territory: the autosomal genome where every clone of the event's carriers and of its comparison cells is
-allele-balanced (`a == b`: 1:1, 2:2, 3:3 ...; other clones of the result do not matter, so a near-triploid tumour still
-has a null), leave-one-chromosome-out: tiles on the event's chromosome are never in its null. An event uses the largest
-class not longer than itself that has at least `min_null` (100) usable tiles, else the next smaller one (`null_size`,
-`null_n`; `p_min` = 1 / (`null_n` + 1) is the smallest attainable p). Shorter tiles have a wider null than the event's
-own sampling spread, so this is conservative; same-length tiles of a long event would be too few for p to reach
-`alpha`. Labels are not permuted (carriers and comparison cells differ in expression genome-wide, which a permutation
-null ignores). `null_rates` gives the realised false-support rate per class: every tile scored against the tiles of the
-other chromosomes (a tile with fewer than 1 / `alpha` - 1 tiles on the other chromosomes is not scored: its p could
-not reach `alpha`; `n_tile_tests` counts the scored ones); `n_tiles` is the largest number of usable tiles one event has in the class (the tile grids of
-different events overlap), and a class with `n_tiles` below 100 is flagged `established = FALSE`.
+| column | meaning |
+|---|---|
+| `event`, `chrom`, `start`, `end`, `state`, `label`, `clones` | the event and the clone(s) that carry it |
+| `provisional` | TRUE for CN-LOH events |
+| `n_carriers` | carrier cells |
+| `f_cdna_carriers`, `f_cdna_comparison` | cDNA fraction of the carriers' DNA major haplotype in the carriers and in the comparison cells |
+| `f_dna_carriers`, `f_dna_crossfit`, `expected_shift` | DNA fraction of the carriers (same-DNA and cross-fitted orientation) and the shift the DNA predicts |
+| `null_size`, `null_n`, `p_min` | tile class of the null, its usable tiles, the smallest attainable p |
+| `min_shift` | the shift the event's null detects with 80 % power |
+| `p` | empirical p against the null tiles |
+| `outcome`, `reason` | the verdict and why |
 
-Outcomes (`outcome`, `reason`): `supported` (p <= `alpha`, 0.05); `not supported`; `no power` when the event has no
-comparison cells, the null is too small (no class has `min_null` tiles), the carriers have fewer than `min_umi` (50)
-UMIs on the event, or the shift the DNA predicts (`expected_shift`) is below the shift the event's null detects with
-80 % power (`min_shift`). `expected_shift` is `f_dna_crossfit` - 0.5: the carriers are split in two fixed halves, and
-each half's DNA fraction of the haplotype the other half's DNA calls major is pooled over the two halves (`NA` when a
-half has no carrier). `f_dna_carriers`, the fraction on units the same DNA oriented, is reported but inflated for small
-clones (with one read per unit it is 1). `min_shift` is an upper bound of the power: cDNA shifts are attenuated (gains
-more than losses); the cross-fit orients with half the carriers, so it errs towards `no power`. That reason covers two
-cases, told apart by `f_dna_crossfit` and `n_carriers`: a small clone or thin DNA, and many carriers whose
-cross-fitted DNA fraction is itself near 0.5 (the DNA does not show the allelic state of the call, so the cDNA cannot
-test it: look at the call). On a genome with little balanced territory only the 5 Mb class reaches `min_null`; its
-null is wide, so allele-specific gains pass by a small margin there. CN-LOH events are `provisional`. A strongly monoallelic locus expressed in the comparison cells (e.g. an immunoglobulin locus in B cells)
-can shift `f_cdna_comparison` on one segment, which is why both fractions are reported. Not tested: expression dosage,
-normal mode, per-cell support. `orient_exclude_carriers = TRUE` orients each half of the carriers by the other half's
-DNA. Without `cdna_votes.tsv.gz` next to the h5ad the SNP-level UMI counts are used (a UMI covering k SNPs of a unit
-counts k times; a note says so).
+The other columns (`size_mb`, `confident`, `comparison`, `n_carriers_cdna`, `n_comparison`, `n_comparison_cdna`,
+`n_units`, `n_umi`, `n_umi_comparison`, `stat`, `null_q95`, `support`, `null_false`) are listed in
+`?cdna_support`.
+
+Outcomes:
+
+- `supported`: p <= `alpha` (0.05);
+- `not supported`: p > `alpha` and `expected_shift` at least `min_shift`;
+- `no power`: the event has no comparison cells, the null is too small (no class has `min_null` tiles), the carriers
+  have fewer than `min_umi` (50) UMIs on the event, or `expected_shift` is below `min_shift`.
 
 ## The object
 
@@ -460,47 +261,25 @@ The components of the object:
 | `regions` | the scored regions | the scored regions plus clone pieces |
 | `scores` | per cell x region scores (with the null flag) | NULL |
 | `thresholds` | per-cell (cross-validated) and pool thresholds (`level`) | per depth stratum and clone hypothesis |
-| `calls`, `events` | see above | see above |
+| `calls`, `events` | see [Calls](#calls), [Events](#events) | the same |
 | `pools` | pool membership (`kind` = `type` or `knn`) | NULL |
-| `clones`, `assignments`, `segments`, `profiles` | NULL | see above |
+| `clones`, `assignments`, `segments`, `profiles` | NULL | see [Clone tables](#clone-tables-tumour-mode) |
 | `null_fit` | depth t parameters, rho, the null cells and how they were selected, the LOH label and gain rules as applied (`loh_label`, `gain_rule`, `resolved_gain_rule`) | depth t parameters, rho, reference pool, clone discovery details |
 | `false_calls`, `false_events`, `expected_false`, `fdr_info`, `null_check` | null false-call rates, expected false calls / events, the q-value settings (tests, tail, calibration groups), the selection check (with `null_check = TRUE`) | NULL |
 | `params` | all parameters, including the `normal:` caller arguments | all parameters, including the `tumour:` options |
 | `features`, `feature_info`, `embedding`, `notes` | the per-cell region features and the run notes | the same |
 
-## Allelic tile mask (normal mode, opt-in)
+## Reading the results
 
-With `mask_allelic = TRUE` (overdispersion rule) and / or `mask_f0 = TRUE` (shared-bias rule) in the parameters,
-`call_scn()` selects null cells once, assesses every autosomal 5 Mb tile on their votes (`allelic_noisy_tiles()`), and
-leaves the votes of the masked tiles out of the allele features before calling (depth is untouched). The two rules can
-be used alone or together (the union is masked); the run notes give the number of tiles each rule masked.
-The windowed allele term is recomputed without the masked votes: its LOH columns (`wal_f*`) with the window
-overdispersion refitted on the remaining votes, its gain columns (`wag_f*`) with the overdispersion of the unmasked
-fit. `gain_window_min` and `gain_window_min2` are absolute LLR cuts on the scale of that unmasked fit, and the mask
-must not rescale them: the gain columns, and so the window gain verdicts, of chromosomes without a masked tile are
-those of the run without the mask. (Features without a record of their window overdispersion fall back to the refitted
-one, with a note.)
-`null_fit$allelic_mask` holds the per-tile table:
-
-| column | meaning |
-|---|---|
-| `tile`, `chrom`, `start`, `end` | the 5 Mb tile |
-| `n_rows`, `votes` | null rows (cells) of the tile and their molecule votes |
-| `rho`, `z_rho` | method-of-moments beta-binomial overdispersion of the null votes, and its robust z of log rho over the assessed tiles |
-| `assessed` | the tile has at least `mask_min_votes` votes per null row |
-| `masked` | the tile's votes were left out (the active rules) |
-| `f0`, `d0`, `z_f0` | vote-weighted haplotype fraction of the null rows `sum(nA) / sum(n_hap)`, its deviation `abs(f0 - 0.5)`, and the robust z (median / MAD) of `d0` over the assessed tiles |
-| `masked_rho` | overdispersion rule: assessed and `z_rho > mask_rho_mad` |
-| `masked_f0` | bias rule: assessed, `z_f0 > mask_f0_mad` and `d0 > mask_f0_min` |
-
-`masked_rho` and `masked_f0` are reported whether or not their rule is on; the run notes list the masked tiles.
-The bias rule masks tiles with a shared allelic imbalance among the null cells, such as a stretch off 1:1 in every
-cell (germline copy-number variant or segmental duplication, imprinted or allele-specific accessible region, mapping
-bias, false heterozygous SNPs). A real clonal event that is frequent enough for its carriers to remain among the null
-cells looks the same and can be masked: in a simulation with a focal event in 35 % of cells, 60 of 96 carriers stayed
-in the null set and all four event tiles were masked. The mask is therefore a diagnostic to be read with the list of
-masked tiles, not a filter to apply blindly to samples that may carry clonal events. `allelic_bias_tiles(features)`
-computes the same table over all cells of a features object, without a caller run, to look at shared bias before
-calling. Under `mirrored` orientation (`phasing = "mirrored"`) the haplotype fraction is the per-block major fraction,
-which measures coverage rather than shared bias: `call_scn()` then runs without the bias rule and says so in the run
-notes.
+- `q` is descriptive: not a false discovery rate, and not a filter
+  ([Two limits of q](lasco-calling-details.html#two-limits-of-q)).
+- `pooled_calls.tsv` is a screen: about 1 in 1,000 pool rows is called under the null; rank pooled rows by `score`
+  ([Pooled calls are a screen](lasco-calling-details.html#pooled-calls-are-a-screen)).
+- Expected false calls and events (`expected_false.tsv`, `summary.tsv`) are lower bounds
+  ([why](lasco-calling-details.html#why-the-expected-false-counts-are-lower-bounds)).
+- A window gain keeps its combined `score` and `thr`, so its `score` can be below `thr`, even negative
+  ([Null rate of window gains](lasco-calling-details.html#null-rate-of-window-gains)).
+- Tumour clone states are absolute copy numbers, while `label` is relative to the diploid normal
+  ([Clone baseline and ploidy](lasco-calling-details.html#clone-baseline-and-ploidy-tumour-mode)).
+- A clone whose `c` sits at the lower bound of its grid is named in the run notes; its states can be off by one copy
+  ([Clone baseline and ploidy](lasco-calling-details.html#clone-baseline-and-ploidy-tumour-mode)).

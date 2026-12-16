@@ -60,6 +60,10 @@
   * The outputs vignette now says what `pooled_calls.tsv` is: at the default threshold up to about 1 pool row in
     1,000 is called under the null, so a sample with about two million pool rows has about two thousand pooled calls
     without any shared event. Pooled rows carry no `p` or `q`.
+* **Documentation: shorter and reorganised.** The README, the vignettes and the extractor README were shortened, with
+  one home per topic. Two new vignettes hold the measurements and the method detail: `vignette("lasco-phasing")`
+  (phasing routes, measured switch error rates, limits) and `vignette("lasco-calling-details")` (the rules and nulls
+  of the caller).
 
 # lasco 0.2.0
 

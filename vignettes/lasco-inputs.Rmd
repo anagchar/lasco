@@ -1,8 +1,8 @@
 ---
-title: "Inputs: from a SPLONGGET BAM to the extraction directory"
+title: "Preparing inputs"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Inputs: from a SPLONGGET BAM to the extraction directory}
+  %\VignetteIndexEntry{Preparing inputs}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -11,33 +11,37 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 ```
 
+This vignette takes a SPLONGGET DNA BAM to the extraction directory that `call_scn()` reads. Measurements,
+alternative routes and limits of the phasing are in `vignette("lasco-phasing")`.
+
 ## What you need
 
 | input | required | notes |
 |---|---|---|
-| DNA BAM | yes | coordinate sorted and indexed, GRCh38 / hg38 with `chr` names, the cell barcode in the `CB` tag; duplicates flagged or removed |
-| cell whitelist | yes | one barcode per line, or a tab-separated table whose first column is the barcode (e.g. barcode and read count); a trailing `-1` is stripped and a header line `barcode` / `cell` / `cell_id` is skipped (space-separated columns are not split) |
-| reference FASTA | yes | the FASTA the reads were aligned to (GC content per bin), with its `.fai` |
-| phased heterozygous SNPs | for the allele channel; required in tumour mode | VCF with `GT` phased (`0|1`) and a `PS` phase-set tag, e.g. Clair3 + longphase, selected with `lasco select-hets`; normal-tissue mode: preferably one phase set per chromosome from a read-aware population phase (section 1; `lasco hybrid-phase` orients read-backed blocks instead); what matters is its switch error rate |
+| DNA BAM | yes | coordinate sorted, indexed, hg38 with `chr` names, barcode in `CB`, duplicates flagged or removed |
+| cell whitelist | yes | one barcode per line, or a tab-separated table with the barcode first |
+| reference FASTA | yes | the FASTA the reads were aligned to, with its `.fai` (GC content per bin) |
+| phased heterozygous SNPs | for the allele channel; required in tumour mode | VCF with phased `GT` and a `PS` tag (section 1) |
 | sex | yes | `female` or `male` (chrX / chrY copy number) |
-| cell metadata | no | cell types (normal tissue), cells known to be copy-number neutral, groups; see below |
-| known events | no | regions reported as their own calls (e.g. a known trisomy; `name=chr:start-end`, 0-based half-open, an open end = the chromosome end); normal mode calls them per cell, in pools only with `pool_events` (off by default, experimental) |
+| cell metadata | no | cell types, copy-number neutral cells, groups (section 3) |
+| known events | no | regions reported as their own calls, e.g. a known trisomy: `name=chr:start-end` |
 
-The genome is hg38 only: the bundled chromosome sizes, ENCODE blacklist v2 and centromere coordinates are hg38, and
-so are the chrX centromere and acrocentric arm defaults of the caller.
+The whitelist may carry a trailing `-1` on its barcodes (stripped) and a header line `barcode`, `cell` or `cell_id`
+(skipped); space-separated columns are not split. Known events are 0-based, half-open, and an open end means the
+chromosome end; normal mode calls them per cell, and in pools only with `pool_events` (off by default, experimental).
+The genome is hg38 only: the bundled chromosome sizes, ENCODE blacklist v2 and centromere coordinates are hg38, and so
+are the chrX centromere and acrocentric arm defaults of the caller.
 
-Reads: the extractor keeps primary, non-duplicate records that are not flagged QC-fail (0x200; counted per cell in
-`n_qcfail`) with MAPQ >= 30 whose `CB` is in the whitelist; each record
-is one fragment. SPLONGGET read names of the form `<CB>_#<uuid>_<sign><piece>of<npieces>` let it recognise pieces of
-one raw read; other read names are accepted (each record is then its own read).
+The extractor keeps primary, non-duplicate records with MAPQ >= 30 that are not QC-fail (0x200; counted per cell in
+`n_qcfail`) and whose `CB` is in the whitelist; each record is one fragment. SPLONGGET read names of the form
+`<CB>_#<uuid>_<sign><piece>of<npieces>` mark the pieces of one raw read; other read names are accepted (each record is
+then its own read).
 
-Whitelists in RNA-barcode space (10x Multiome GEX barcodes) are translated to the ATAC-space barcodes of the BAM with
-`--barcode-map` (a TSV with columns `atac_barcode` and `rna_barcode`); the cDNA layer (section 5) needs the same map.
-For the 10x Multiome kit the map is the pair of the kit's two barcode whitelists. According to a third-party
-description of the Cell Ranger ARC installation (not the vendor's documentation), it ships them as two files named
-`737K-arc-v1.txt.gz`, the ATAC list in `lib/python/atac/barcodes/` and the gene-expression list in
-`lib/python/cellranger/barcodes/`, and line *n* of one is the partner of line *n* of the other; check this in your
-installation. Both files have 736,320 barcodes.
+A whitelist in RNA-barcode space (10x Multiome GEX barcodes) is translated to the ATAC-space barcodes of the BAM with
+`--barcode-map`, a TSV with columns `atac_barcode` and `rna_barcode`; the cDNA layer (section 5) needs the same map.
+For 10x Multiome the map pairs the kit's two barcode whitelists line by line. The file layout used here comes from a
+third-party description of the Cell Ranger ARC installation, not the vendor's documentation: check it in your
+installation ([details](lasco-phasing.html#barcode-map-of-10x-multiome)).
 
 ```bash
 A=cellranger-arc/lib/python   # the Cell Ranger ARC installation
@@ -49,11 +53,15 @@ A=cellranger-arc/lib/python   # the Cell Ranger ARC installation
 ## 1. Phasing
 
 The allele channel needs heterozygous SNPs phased within the sample. Call and phase them on the pooled reads of all
-cells (the "pseudobulk" BAM); one recipe that works for ONT R10.4.1 data:
+cells (the "pseudobulk" BAM). Steps 1-4 give read-backed phase blocks, which tumour mode can use as they are; for
+normal mode, one phase set per chromosome is recommended (steps 5-6).
+
+### Base recipe: Clair3 and longphase
+
+One recipe that works for ONT R10.4.1 data:
 
 ```bash
-# 1. a clean BAM: the extractor's record filter, i.e. mapped, primary, not QC-fail, not duplicate, MAPQ >= 30
-#    (-F 0xf04 = unmapped 0x4 + secondary 0x100 + QC-fail 0x200 + duplicate 0x400 + supplementary 0x800)
+# 1. a clean BAM with the extractor's record filter: mapped, primary, not QC-fail, not duplicate, MAPQ >= 30
 samtools view -@ 16 -b -F 0xf04 -q 30 -o sample.clean.bam sample.bam $(echo chr{1..22} chrX)
 samtools index -@ 16 sample.clean.bam
 
@@ -73,17 +81,19 @@ lasco select-hets --vcf sample.longphase.vcf.gz --out het_phased.vcf.gz \
     --loci 1kGP_autosomes.sites.vcf.gz --stats het_phased.select_stats.tsv
 ```
 
-`select-hets` keeps PASS biallelic heterozygous SNVs with GQ >= 10 and DP between 20 and the 99th percentile of the
-candidates (collapsed repeats have excess depth). There is deliberately no allele-frequency window: it would remove
-sites in regions of LOH or amplification in tumours. `--loci` (recommended) intersects the sites with a population
+`-F 0xf04` drops unmapped (0x4), secondary (0x100), QC-fail (0x200), duplicate (0x400) and supplementary (0x800)
+records. `select-hets` keeps PASS biallelic heterozygous SNVs with GQ >= 10 and DP between 20 and the 99th percentile
+of the candidates (collapsed repeats have excess depth). There is deliberately no allele-frequency window: it would
+remove sites in regions of LOH or amplification in tumours. `--loci` (recommended) keeps only sites of a population
 SNV panel (position, REF and ALT must match), which removes most systematic long-read genotyping errors; chrX is kept
 without the intersect by default (`--no-loci-contigs`).
 
-**Reference panel, genetic maps and the `--loci` file.** The commands here use the 1000 Genomes high-coverage phased
-panel on GRCh38 (3,202 samples; files `1kGP_high_coverage_Illumina.chr{1..22}.filtered.SNV_INDEL_SV_phased_panel.vcf.gz`
-in the folder `working/20220422_3202_phased_SNV_INDEL_SV` of the 1000 Genomes `1000G_2504_high_coverage` data
-collection) and
-the GRCh38 genetic maps in PLINK format distributed with Beagle (`plink.GRCh38.map.zip`, one `plink.chr{n}.GRCh38.map`
+### Reference panel and the `--loci` file {#reference-panel-and-the-loci-file}
+
+The commands use the 1000 Genomes high-coverage phased panel on GRCh38 (3,202 samples; files
+`1kGP_high_coverage_Illumina.chr{1..22}.filtered.SNV_INDEL_SV_phased_panel.vcf.gz` in the folder
+`working/20220422_3202_phased_SNV_INDEL_SV` of the 1000 Genomes `1000G_2504_high_coverage` data collection) and the
+GRCh38 genetic maps in PLINK format distributed with Beagle (`plink.GRCh38.map.zip`, one `plink.chr{n}.GRCh38.map`
 per chromosome). The `--loci` file is the sites of the same panel:
 
 ```bash
@@ -99,75 +109,12 @@ tabix -p vcf 1kGP_autosomes.sites.vcf.gz
 ```
 
 The panel and the VCFs name the chromosomes `chr1`, ...; the PLINK maps name them `1`, ...: rename the map column
-where a phaser needs the names to agree (the commands below do).
+where a phaser needs the names to agree (the commands below and in `vignette("lasco-phasing")` do).
 
-**chrX.** The commands below phase the autosomes only (with a panel that has chrX, chrX of a female sample can be
-phased like an autosome). A chromosome without a population phase stays in its read-backed blocks (`hybrid-phase`
-keeps it with a warning; `cell_features()` notes it), so its allele channel carries little signal. In a male sample
-chrX outside the pseudoautosomal regions has one copy: true heterozygous SNPs are rare there, and most heterozygous
-calls on it are errors. Leaving chrX out of the SNP set (`select-hets --contigs` with chr1-chr22 only) makes chrX
-depth-only: a VCF without chrX records gives no haplotype votes there, and chrX calls then rest on read depth.
+### Normal tissue: one phase set per chromosome
 
-### What matters: the switch error rate
-
-longphase phase blocks (typically tens to a few hundred kb) are not oriented relative to each other. A population
-(reference-panel) phase of the same sample's genotypes can join them into one phase set per chromosome. This
-documentation calls such input *chromosome-scale* phasing; the word names the regime (one phase set per chromosome),
-not its accuracy. What decides how useful it is is the switch error rate: the fraction of consecutive heterozygous
-SNPs whose relative phase is wrong. Measured on the COLO829BL lymphoblastoid line (1.72 to 1.98 million
-heterozygous SNPs on the autosomes, depending on the route) against a phased diploid assembly of the same line (`whatshap compare`):
-
-| route | switch error rate | block-wise Hamming distance |
-|---|---|---|
-| longphase blocks alone (within the blocks) | 0.09 % | (blocks only) |
-| WhatsHap, then SHAPEIT4 with the read phase sets, then WhatsHap again (recommended, below) | 0.121 % | 43.6 % |
-| an earlier longphase + SHAPEIT4 phasing of the same line, compared as it was (how its blocks were joined is not recorded; not selected with `select-hets`; 3,100 phase sets) | 0.130 % | 43.1 % |
-| longphase blocks oriented with `hybrid-phase` against the SHAPEIT4 output of the recommended route | 0.241 % | 43.8 % |
-| longphase blocks oriented with `hybrid-phase` against a Beagle 5 population phase (simpler route below) | 0.399 % | 46.3 % |
-
-At this SNP density 0.12 % is about one switch every 1.4 Mb and 0.40 % one every 0.4 Mb. The two `hybrid-phase` rows
-add switches at the junctions between the blocks: about one wrongly oriented junction per 18 oriented blocks against
-the SHAPEIT4 phase and one per nine against Beagle. No route is correct at chromosome scale: the block-wise Hamming
-distance (the share of SNPs on the wrong haplotype after the best orientation of each block) is above 40 % in every
-route that joins the blocks (all rows but the first), so beyond a few switches a chromosome's phase is no better than
-chance.
-
-What the switch error rate means for each mode:
-
-- **Normal mode** scores per-cell losses and copy-neutral LOH on the oriented allele fraction over a region, which
-  switch errors pull towards 0.5. On the same COLO829BL cells, of 210 cell regions with one homolog missing (selected from an
-  earlier normal-mode run on a phase made with the recommended route, by their allele fractions under that phase;
-  they read as one homolog under both phases compared here), normal mode called 205 on the 0.121 % input and 28 on the
-  0.399 % input (a cell event covering at least half of the region; selecting the regions on the lower-error phase
-  favours it). For normal-mode work, the
-  switch error rate of the phase decides whether such events are found.
-- **Tumour mode** is less sensitive to it: with the default `phase_span = "auto"` it cuts the phase sets of chromosome-scale
-  phasing into 100 kb pieces before it orients them per clone. On a joint run of COLO829 and COLO829BL cells the
-  0.121 % and the 0.399 % inputs assigned similar numbers of tumour cells (4,647 and 4,580 of 5,004), in 7 and 9
-  clones (doublet clones not counted).
-
-**Recommendation for normal mode: WhatsHap, SHAPEIT4, WhatsHap** (recipe below), the route with the lowest measured
-switch error rate. Where longphase blocks are already made, `hybrid-phase` can orient them against the SHAPEIT4
-output of the same recipe (its intermediate step; 0.241 %, fewer switch errors than with Beagle but twice those of the
-full recipe). `hybrid-phase` also accepts as its population phase a SHAPEIT4 run on the longphase VCF itself (with
-`--use-PS` on the longphase phase sets); `hybrid-phase` on such a phase has not been measured. The Beagle route stays documented
-as the simplest; on the cell line above, normal mode found 28 of the 210 one-homolog regions with it.
-
-### Normal tissue: WhatsHap, SHAPEIT4, WhatsHap (recommended)
-
-With blocks alone, `call_scn()` orients each block of a cell by the pseudobulk of the other cells (`loo`). The
-orientation of a block is then set by the majority of the cells, so an event carried by few cells is averaged away
-(its oriented allele fraction stays near 0.5), and allelic bias shared by all cells (germline copy-number variants,
-mapping bias, X inactivation) is aligned the same way in every cell, which produces false per-cell events. In one
-normal-tissue sample, per-cell events on the autosomes fell from 258 to 129 when the same sample was phased into one
-phase set per chromosome.
-
-The 0.121 % row of the table was made with WhatsHap 2.3 and SHAPEIT4 (4.2.2 according to the run's log; the header
-of the SHAPEIT4 output files says `shapeit4.1.3`) along these lines, per autosome, with the panel and maps above. The
-commands are reconstructed from the run's log and the header lines of its VCF; the SHAPEIT4 options `--sequencing
---use-PS 0.001` and the `+fill-tags` step come from the pipeline script kept with the run, which was edited after the
-run. The run started from Clair3's PASS heterozygous SNVs filtered further to QUAL >= 20, DP >= 15 and an allele
-fraction of 0.25-0.75 (step 5):
+The recommended route phases each autosome with WhatsHap (read phase sets), SHAPEIT4 (the panel, keeping the read
+phase sets) and WhatsHap again. Steps 5-6 use the files of steps 1-4 and the panel and maps above:
 
 ```bash
 # 5. the heterozygous SNVs of the measured run: PASS biallelic SNVs, QUAL >= 20, DP >= 15, allele fraction 0.25-0.75
@@ -201,173 +148,73 @@ lasco select-hets --vcf sample.chromscale.vcf.gz --out het_chromscale.vcf.gz \
     --loci 1kGP_autosomes.sites.vcf.gz --stats het_chromscale.select_stats.tsv
 ```
 
-and extract with it (`--snps het_chromscale.vcf.gz --phased`, section 2). After `select-hets --loci` with the same panel it has
-one phase set per autosome (the SNVs outside the main phase set are SNVs the panel lacks, which `--loci` removes); no
-`hybrid-phase` step. `call_scn()` then sums the votes per region (`chromosome` orientation). It warns
-in normal mode when the allele features were oriented `loo` on block phasing, and `cell_features()` notes chromosomes
-whose phasing differs from the rest (e.g. chrX left in blocks; the unoriented blocks of such a chromosome are summed as
-they are, so its allele channel carries little or no signal).
+Extract with `--snps het_chromscale.vcf.gz --phased` (section 2). After `select-hets --loci` with the same panel it
+has one phase set per autosome; no `hybrid-phase` step is needed. These commands phase the autosomes only (see
+[chrX](lasco-phasing.html#chrx)); how the measured run was made is in
+[How the recommended recipe was run](lasco-phasing.html#how-the-recommended-recipe-was-run).
 
-**longphase blocks and `hybrid-phase`** (0.241 % in the table). To keep the longphase blocks of steps 1-4, orient
-them against the SHAPEIT4 output of step 5b:
+### Which phasing for which mode
 
-```bash
-lasco hybrid-phase --blocks het_phased.vcf.gz --population 'shapeit4_{chrom}.phased.vcf.gz' \
-    --out het_hybrid.vcf.gz --block-tsv hybrid_blocks.tsv --chrom-tsv hybrid_chroms.tsv
-```
+Normal mode scores per-cell losses and copy-neutral LOH on the oriented allele fraction over a region, so the switch
+error rate of the phasing decides how many of them it finds. Measured on one cell line, the recipe above had a switch
+error rate of 0.121 %, against 0.399 % for longphase blocks oriented with `lasco hybrid-phase` against a Beagle 5
+population phase; of 210 cell regions with one homolog missing, normal mode called 205 on the 0.121 % input and 28 on
+the 0.399 % input (the regions were selected on the lower-error phase, which favours it). Tumour mode orients the
+blocks per clone and can use the block VCF of step 4 as it is. The full table, the `hybrid-phase` routes for blocks
+already made, chrX, `phase_span` and the limits are in `vignette("lasco-phasing")`.
 
-and extract with `--snps het_hybrid.vcf.gz --phased`. `hybrid-phase` lets every heterozygous SNV that both files
-phase (same REF / ALT; imputed markers excluded) vote on its block's orientation, flips the blocks whose majority
-disagrees with the population phase and gives all oriented blocks one phase set per chromosome; blocks without votes
-or with a tie keep their own phase set. It reads any phased VCF or BCF, one file or one per chromosome (`{chrom}` in
-the pattern). The `--chrom-tsv` report gives, per chromosome, how often the population phase disagrees with the reads
-inside blocks (`switch_rate`, `minority_frac`: a rough check of the population phase's switch error rate) and
-`merged_ps`, the phase-set label (a position) given to the oriented blocks.
-
-**The simpler route: Beagle 5 and `hybrid-phase`** (switch error rate 0.399 % in the table). Beagle phases the
-sample's genotypes without its read phase sets; it reads bgzipped VCF (not BCF), and with `impute=false` it drops the
-sample's sites that are not in the panel (harmless when `select-hets --loci` used the same panel):
+## 2. Extraction
 
 ```bash
-for n in $(seq 1 22); do
-  awk 'BEGIN{OFS="\t"} {$1="chr"$1; print}' plink.chr${n}.GRCh38.map > plink.chr${n}.GRCh38.chr.map   # chr names
-  java -jar beagle.jar gt=pass_het.vcf.gz ref=panel_chr${n}.vcf.gz map=plink.chr${n}.GRCh38.chr.map \
-      chrom=chr${n} impute=false nthreads=8 out=popphased_chr${n}
-  tabix -p vcf popphased_chr${n}.vcf.gz
-done
-lasco hybrid-phase --blocks het_phased.vcf.gz --population 'popphased_{chrom}.vcf.gz' \
-    --out het_hybrid.vcf.gz --block-tsv hybrid_blocks.tsv --chrom-tsv hybrid_chroms.tsv
-```
-
-### Tumour mode
-
-Tumour mode orients each block by the pseudobulk of the cell's clone, which is the right reference for events shared
-by a clone, so it does not need a population phase: the block-only VCF of steps 1-4 is enough. A chromosome-scale VCF
-(e.g. the one made for normal-mode work on the same donor) can be used as well: the caller parameter `phase_span`
-(default `"auto"`) cuts the phase sets of every chromosome with chromosome-scale phasing into 100 kb chunks before
-tumour mode orients them, so the population phase is trusted over at most that length, as the read-backed blocks
-would be. Chromosomes still in blocks (e.g. chrX left in blocks) and block-phased extractions are not changed. The run
-notes name the capped chromosomes and the phasing regime before and after the cap. A number sets the span and caps
-every chromosome (`phase_span: 200000` in the caller yaml, `--phase-span 200000` of `call_scn.R`; 2e5 also works);
-`"off"` (`--phase-span off`) switches the cap off and gives the uncapped results of earlier versions, in which clone
-discovery on a chromosome-scale phase usually collapses. The cap recovers what the read-backed blocks give, not more,
-and the right span depends on the switch error rate of the population phase.
-
-Limits:
-
-- A switch error puts the votes after it on the wrong haplotype in every cell, so the oriented allele fraction of a
-  real event moves towards 0.5. Normal mode scores losses and copy-neutral LOH at a major-haplotype fraction of 0.98;
-  at an attenuated fraction a gain state can fit better, and the event is not called. In simulations, per-cell recall
-  of an arm loss fell from 1.00 without switch errors to 0.88, 0.65 and 0.00 with a switch error every 20, 10 and
-  2 Mb, with a large spread between simulated genomes. Copy-neutral LOH, which has no depth signal, fell further (0.53
-  and 0.00 at 20 and 10 Mb): losses with a clear depth shift (whole chromosomes, large losses) are less affected than
-  copy-neutral events, but not immune. On real data, per-cell recall of losses and copy-neutral LOH depends on the
-  switch error rate as the measurements above show. An attenuation-aware state set exists as an opt-in (caller
-  parameter `states_normal: "normal_att"`, or `"auto"` to use it whenever the phasing regime is chromosome-scale; the
-  grid `f_att_normal`, by default 0.70, 0.80, 0.90 and 0.98): it scores losses and copy-neutral LOH also at attenuated
-  fractions, so that attenuated events keep their label. It trades recall of attenuated losses and copy-neutral LOH
-  against more false loss / copy-neutral LOH labels on cells without events and some recall of gains (its lower
-  fractions overlap the 2:1 and 3:1 gain fractions, so weak gains can be labelled copy-neutral LOH); the total number
-  of calls stays at the null budget. It is not the default: the right grid depends on the switch error rate of the
-  population phase and has not been benchmarked on real data. The two combine with the windowed allele term that
-  normal mode uses by default on chromosome-scale phasing (caller parameter `win_score`): it trusts the phase only
-  inside 1 Mb windows, so it is not attenuated, but it is scored only at near-complete LOH (0.98); under `normal_att`
-  the 0.98 loss / copy-neutral LOH rows take the better of the oriented and the windowed evidence and the attenuated
-  rows stay oriented.
-- With blocks alone, only events shared by several percent of the cells are visible in the allele channel. The depth
-  channel does not depend on phasing.
-
-## 2. Extraction (`lasco`)
-
-```bash
-# normal tissue: het_chromscale.vcf.gz of step 6 (or het_hybrid.vcf.gz); tumour: het_phased.vcf.gz of step 4
-# (or either chromosome-scale VCF)
+# normal tissue: het_chromscale.vcf.gz of step 6; tumour: het_phased.vcf.gz of step 4 (or a chromosome-scale VCF)
 lasco run --bam sample.bam --barcodes barcodes.tsv.gz --fasta GRCh38.fa \
     --snps het_chromscale.vcf.gz --phased --out results/sample/extract --jobs 8
 ```
 
 `run` extracts every chromosome in parallel (`--jobs`; a deep chromosome takes a few GB of memory) and merges. On a
-cluster, run `lasco extract --chrom <chrom>` as one job per chromosome and `lasco merge` after them, with the
-same options (without `--chroms`, `merge` merges the chromosomes `run` would extract, those of the BAM header, and
-fails naming any without a finished partial, e.g. a job that died; `--allow-missing` merges without them). A sample yaml keeps the paths in one place (`--config sample.yaml --sample <key>`, also read by the
-caller's command line):
+cluster, run `lasco extract --chrom <chrom>` as one job per chromosome, then `lasco merge`, with the same options.
+Without `--chroms`, `merge` expects the chromosomes `run` would extract (those of the BAM header) and fails naming any
+without a finished partial, e.g. a job that died; `--allow-missing` merges without them. A sample yaml keeps the paths
+in one place (`--config sample.yaml --sample <key>`, also read by the caller's command line):
 
 ```{r template, comment = ""}
 cat(readLines(system.file("extdata", "sample_template.yaml", package = "lasco")), sep = "\n")
 ```
 
-Reference files: the FASTA is required. The blacklist, centromeres and chromosome sizes default to the bundled hg38
-tables. A tandem-repeat BED (`--trf`) is optional and has no default: without it `frac_trf` is 0 in every bin and no
-fragment is flagged as starting in a repeat, so the caller's tandem-repeat bin filter (`frac_trf` above 0.2) removes
-nothing; give one (e.g. a TRF or simple-repeat track of GRCh38) to use the filter.
+Reference files: the FASTA is required; the blacklist, centromeres and chromosome sizes default to the bundled hg38
+tables. The tandem-repeat BED (`--trf`) has no default: without it `frac_trf` is 0, no fragment is flagged as starting
+in a repeat, and the caller's tandem-repeat bin filter (`frac_trf` above 0.2) removes nothing. Give one (e.g. a TRF or
+simple-repeat track of GRCh38) to use the filter.
 
-chrM: `run` extracts chrM with the other main chromosomes (and `merge` without `--chroms` expects it, as the
-chromosomes of the BAM header). Its fragments are not used for copy number; they give each cell's `frac_chrM`, and
-the caller's cell QC drops cells with more than 20 % of their fragments on chrM. Without chrM (e.g. `--chroms`
-without it in `run` and `merge`) `frac_chrM` is 0 and that filter removes no cell, so the same library can give a few
-more QC-pass cells.
+chrM: `run` extracts chrM with the other main chromosomes (and `merge` without `--chroms` expects it); its fragments
+are not used for copy number but give each cell's `frac_chrM`, and the caller's cell QC drops cells with more than
+20 % of their fragments on chrM. Without chrM (`--chroms` without it in `run` and `merge`) `frac_chrM` is 0 and that
+filter removes no cell, so the same library can give a few more QC-pass cells.
 
-## 3. The extraction directory
+## 3. Cell metadata
 
-`call_scn(dir)` reads three files of the directory:
-
-- the bins file `bins_<tag>.h5ad`, by default `bins_100kb.h5ad` (AnnData; the extractor names it after its bin size,
-  e.g. `bins_50kb.h5ad`, and removes any other `bins_*.h5ad` of the directory when it merges; the caller reads `bins_100kb.h5ad` when present, else the one `bins_*.h5ad` of the
-  directory, `bins_file()`): `X` = clean fragments per cell (rows) x bin (columns). `var` per bin: `chrom`,
-  `start`, `end` (0-based, half-open), `gc`, `frac_blacklist`, `frac_trf`, `is_centromere`, `peak_bp`. `obs` per cell:
-  the QC counts below.
-- `fragments.tsv.gz` + `.tbi` (bgzipped, tabix-indexed, one header line starting with `#`): one row per fragment
-  with columns `chrom, start, end, cell, strand, mapq, flags, len, piece, npieces, hap, nsnp, ps, read_id`. `hap` is
-  the fragment's haplotype from the phased SNPs it covers (0 none, 1 haplotype A, 2 haplotype B, 3 ambiguous) and `ps`
-  the phase set of its first phased SNP (-1 none). With the extractor option `--vote-ps majority` only the SNPs of
-  the phase set holding most of the fragment's phased SNPs vote and `ps` is that phase set (a tie between phase sets
-  is ambiguous). `flags` is a bit field: 1 supplementary alignment (SA tag), 2 MAPQ 60, 4 piece of a multi-piece
-  read, 8 start in the blacklist, 16 start in a tandem repeat, 32 overlaps the centromere, 64 overlaps a peak.
-  Fragments without bit 8 are the clean fragments of the depth layers. The caller collapses a cell's fragments
-  closer than `mol_gap` (2 kb) into one molecule with one vote. Two opt-in caller parameters change the votes:
-  `mol_split_ps = TRUE` gives a molecule whose fragments lie in different phase sets one vote per phase set (instead
-  of one vote under the phase set of its first fragment), and `votes_clean = TRUE` lets only clean fragments vote.
-- `cells_qc.tsv`: per cell `n_pass` (passing records), `n_clean` (outside the blacklist), `frac_mapq60`, `frac_chrM`,
-  ... The caller's cell QC (`cell_qc()`) keeps cells with at least 5,000 clean fragments, at least half of them at
-  MAPQ 60 and at most 20 % on chrM.
-
-Also written: `alleles_dna.h5ad` (allele counts per cell x SNP), `summary.json`, and `partials/` (the per-chromosome
-pieces).
-
-The package's simulator writes the same layout:
-
-```{r layout}
-library(lasco)
-sim = simulate_scn(n_cells = 40, seed = 1)
-d = file.path(tempdir(), "sim_extract")
-invisible(write_sim_dataset(sim, d))
-b = read_bins_h5ad(bins_file(d))
-dim(b$counts)
-head(b$bins)
-head(read_fragments(file.path(d, "fragments.tsv.gz")))
-```
-
-## 4. Cell metadata
-
-Everything here is optional. `make_cell_meta()` builds the table (`--cell-meta` of the command line) from the
-extractor's `cells_qc.tsv` and your labels. On the command line, `cell_meta.tsv` is a plain tab-separated file (a
-`cell` column plus any of the optional columns below) that can be written with any tool; `make_cell_meta()` is the R
-helper and also adds `qc_pass` from `cells_qc.tsv`.
+Everything here is optional. On the command line, `--cell-meta` takes a tab-separated file with a `cell` column and
+any of the columns below, written with any tool. In R, `make_cell_meta()` builds it from the extractor's
+`cells_qc.tsv` and your labels, and adds `qc_pass`.
 
 - `cell_type`: cell types from an RNA (or ATAC) annotation of the same barcodes. Normal-tissue mode builds the depth
   reference of a cell from the other cells of its type, which removes cell-type chromatin effects on read depth;
   without cell types, all cells form one reference.
 - `flat`: cells known to be copy-number neutral (e.g. from a matched assay; for a matched normal library extracted
-  with the tumour, `lasco combine --normal` writes this column, section 6). Normal-tissue mode uses them as its null
+  with the tumour, `lasco combine --normal` writes this column, section 4). Normal-tissue mode uses them as its null
   cells with `null_cells = "features"`; without them use `null_cells = "select"` (the caller selects null cells from
   the data). Tumour mode fits its input depth and allelic null on them; without them it fits on the cells without a
   call on the null rows (`tumour_null_fit()`, with a warning; all cells when no stable set is found), which is the
-  weaker null. Its
-  normal reference pool is the normal clone the caller finds and cleans itself, not these cells.
+  weaker null. Its normal reference pool is the normal clone the caller finds and cleans itself, not these cells.
 - `group`: tumour mode, groups whose pseudobulk orients the phase blocks (`groups = "group"`), e.g. spatial regions
   or RNA clusters.
 
 ```{r meta}
+library(lasco)
+# a simulated extraction directory (its files are shown in section 6)
+sim = simulate_scn(n_cells = 40, seed = 1)
+d = file.path(tempdir(), "sim_extract")
+invisible(write_sim_dataset(sim, d))
 qc = data.table::fread(file.path(d, "cells_qc.tsv"))
 types = data.table::data.table(cell = qc$cell, cell_type = sim$scn$cells$cell_type)
 m = make_cell_meta(file.path(d, "cells_qc.tsv"), cell_types = types)
@@ -375,48 +222,16 @@ head(m)
 data.table::fwrite(m, file.path(tempdir(), "cell_meta.tsv"), sep = "\t")
 ```
 
-Multiplets (barcodes holding more than one nucleus) inflate calls; pass a per-cell multiplet probability as
+Multiplets (barcodes holding more than one nucleus) inflate calls. Pass a per-cell multiplet probability as
 `multiplets` (a table `cell, prob`, or any form `multiplet_table()` reads) to leave them out of the null (prob > 0.5)
 and, in tumour mode, of the clone discovery and the clone pseudobulks (prob above the `multiplet_prob` option, 0.9 by
 default).
 
-## 5. cDNA alleles (optional, tumour mode)
+## 4. Several libraries of one sample
 
-SPLONGGET also gives long-read cDNA of the same nuclei. Its allele counts are an independent check of the allelic
-clone events of tumour mode (`cdna_support()`, `call_scn.R --cdna`; see the outputs vignette). The extractor command
-`lasco alleles-cdna` (one chromosome) + `lasco merge-cdna` restores this channel, which was removed from the
-extractor before 0.1.0. Run it on the genome-aligned, deduplicated cDNA BAM with the SNP VCF of the DNA extraction and
-the same cell whitelist; the cDNA barcodes are in RNA space, so give the GEX -> ATAC map:
-
-```bash
-for c in $(echo chr{1..22} chrX); do       # the chromosomes with SNPs in the VCF
-  lasco alleles-cdna --bam cdna.genome.dedup.bam --snps het_phased.vcf.gz --phased \
-      --barcodes barcodes.tsv.gz --barcode-map barcode_mapping.tsv --umi-tag UB --chrom $c --out results/sample/cdna
-done
-lasco merge-cdna --out results/sample/cdna
-```
-
-`--umi-tag` has no default (pipelines differ: e.g. `UB` corrected, `UR` raw UMIs). The output directory holds
-`alleles_cdna.h5ad` (UMI-collapsed allele counts per cell x SNP, the layout of `alleles_dna.h5ad`) and
-`cdna_votes.tsv.gz` (one haplotype vote per cell x UMI x unit, unit = phase set x 100 kb bin). The DNA outputs are
-never touched.
-
-The cDNA layer must match the DNA layer: every chromosome that has SNPs in the VCF, merged in the order of the DNA
-layer, and the `--snps`, `--phased` and `--vcf-sample` of the DNA extraction; otherwise `cdna_support()` refuses it
-(a chromosome without SNPs in the VCF, usually chrY and chrM, need not be run). Without `--chroms`, `merge-cdna`
-merges every partial in the order chr1-22, X, Y, M, then the others alphabetically, and stops when a partial has no
-`DONE` (a failed or still running job: rerun it, or name the chromosomes to merge with `--chroms`, in the order of
-the DNA layer). A chromosome on which at least 1,000 passing reads carry both tags but none has the barcode of a
-listed cell is an error (check the cell list and `--barcode-map`). `merge-cdna` checks every partial before it
-changes an output and writes the vote table before the h5ad, so an `alleles_cdna.h5ad` always comes with the vote
-table of its own merge. One run takes one cDNA BAM and one cell list: a sample of several libraries needs one cDNA
-layer per library, combined with its DNA extraction (section 6).
-
-## 6. Several libraries of one sample (`lasco combine`)
-
-A sample sequenced as several libraries (replicate libraries, or a tumour and its matched normal called together in
-tumour mode) is extracted one library at a time, every library with the same options, reference files and phased VCF.
-`lasco combine` then joins the extraction directories into one that `call_scn()` reads like any other:
+Extract each library (replicate libraries, or a tumour and its matched normal called together in tumour mode) on its
+own, every library with the same options, reference files and phased VCF. `lasco combine` then joins the extraction
+directories into one that `call_scn()` reads like any other:
 
 ```bash
 lasco combine extract/tumour_rep1 extract/tumour_rep2 extract/normal \
@@ -425,34 +240,84 @@ call_scn.R --dir extract/joint --mode tumour --sex male --cell-meta extract/join
     --out caller/joint
 ```
 
-- Cells: every cell is renamed `<barcode>-<label>`, one label per input in their order (default `L1`, `L2`, ...;
-  letters, digits, `_` or `.`; not `1`, because the caller drops a trailing `-1` from barcodes, and not `NA`, which
-  would be read as a missing `library`), so that equal
-  barcodes of different libraries stay distinct. Use the new names wherever cells are named (cell metadata, null
-  cells, multiplets).
-- `cells_qc.tsv` has a `library` column (the label), and `cell_meta.tsv` holds `cell`, `library` and, with
+- Cells are renamed `<barcode>-<label>`, one label per input in their order (default `L1`, `L2`, ...; letters,
+  digits, `_` or `.`; not `1`, because the caller drops a trailing `-1` from barcodes, and not `NA`, which would be
+  read as a missing `library`), so that equal barcodes of different libraries stay distinct. Use the new names
+  wherever cells are named (cell metadata, null cells, multiplets).
+- `cells_qc.tsv` gets a `library` column (the label). `cell_meta.tsv` holds `cell`, `library` and, with
   `--normal <label>[,<label>]`, a `flat` column that is TRUE for the cells of those libraries: pass it as
   `--cell-meta` (or `cell_meta` of `call_scn()`), and tumour mode fits its input null on the matched normal cells.
-  Add cell types or other columns to it as for one library (section 4).
-- The bins, the allele layer and the per-cell QC are stacked (each library's counts unchanged; the bins themselves
-  are not summed), and the fragment tables are merged by position, one chromosome per job (`--jobs`). The per-SNP
-  counters `n_other` and `n_lowbq` of `alleles_dna.h5ad` are summed over the libraries. `summary.json` records the
-  inputs, their labels and their own summaries.
-- cDNA: when every input directory holds a cDNA layer (`alleles_cdna.h5ad` and `cdna_votes.tsv.gz` of `merge-cdna`),
-  it is combined too, with the same labels and in the cell order of the combined DNA. Layers kept in other
-  directories are combined afterwards, one per library in the order of the combined directory's libraries:
-  `lasco combine-cdna cdna/tumour_rep1 cdna/tumour_rep2 cdna/normal --out extract/joint`.
-- Refused: inputs whose bins differ (bin size, chromosomes, reference files), that were extracted with different
-  options that change counts or votes (`--assign`, `--min-mapq`, `--min-bq`, `--phased`, `--vote-ps`) or different
-  layers, or whose SNP tables differ (records, phases or phase sets); cDNA layers whose SNP table or cells are not
-  those of the DNA, or that were made with different `--binsize`, `--min-mapq`, `--min-bq` or `--phased`. Different
-  VCFs are not reconciled: extract every library with the same phased VCF. When the libraries were extracted with
-  different `--peaks`, the bins' `peak_bp` is written as 0 (no peak covariate) with a warning.
-- The outputs are written to a staging directory inside `--out` and moved into place at the end (`summary.json`
-  last), so a refused or failed combine leaves `--out` as it was (a killed one can leave the hidden staging
-  directory `.tmp.combine`, which the next combine into `--out` removes); outputs of an earlier unfinished combine in
-  it are replaced or removed. `combine-cdna` assigns the layers to the libraries by their order, which it
-  can check only through the cells: it warns when two libraries have the same barcodes.
-- Resources: the fragment tables are streamed, so memory is set by the h5ad layers (for three libraries of about
-  7,100 cells in all and 430 million fragments, 9 minutes with `--jobs 8` and a peak of 9 GB; about half of the time
-  is the tabix index of the merged table).
+  Add cell types or other columns to it as for one library (section 3).
+- Refused: inputs whose bins, layers, SNP tables or options that change counts or votes (`--assign`, `--min-mapq`,
+  `--min-bq`, `--phased`, `--vote-ps`) differ; different VCFs are not reconciled. The full list is in the
+  [extractor README](https://github.com/ljwharbers/lasco/blob/main/python/README.md).
+- cDNA: when every input holds a cDNA layer of `merge-cdna`, it is combined too, with the same labels and in the cell
+  order of the combined DNA. Layers kept in other directories are combined afterwards, one per library in the order of
+  the combined directory's libraries: `lasco combine-cdna cdna/tumour_rep1 cdna/tumour_rep2 cdna/normal --out
+  extract/joint`.
+
+Notes:
+
+- Resources: the fragment tables are streamed, so memory is set by the h5ad layers. For three libraries of about 7,100
+  cells in all and 430 million fragments, a combine took 9 minutes with `--jobs 8` and a peak of 9 GB; about half of
+  the time is the tabix index of the merged table.
+- A refused or failed combine leaves `--out` as it was; staging and the other rules are in the
+  [extractor README](https://github.com/ljwharbers/lasco/blob/main/python/README.md).
+
+## 5. cDNA alleles (optional, tumour mode)
+
+SPLONGGET also gives long-read cDNA of the same nuclei. Its allele counts are an independent check of the allelic
+clone events of tumour mode (`cdna_support()`, `call_scn.R --cdna`; see `vignette("lasco-outputs")`). Run
+`lasco alleles-cdna` (one chromosome per run) and `lasco merge-cdna` on the genome-aligned, deduplicated cDNA BAM with
+the SNP VCF of the DNA extraction and the same cell whitelist; the cDNA barcodes are in RNA space, so give the
+GEX -> ATAC map:
+
+```bash
+for c in $(echo chr{1..22} chrX); do       # the chromosomes with SNPs in the VCF
+  lasco alleles-cdna --bam cdna.genome.dedup.bam --snps het_phased.vcf.gz --phased \
+      --barcodes barcodes.tsv.gz --barcode-map barcode_map.tsv --umi-tag UB --chrom $c --out results/sample/cdna
+done
+lasco merge-cdna --out results/sample/cdna
+```
+
+`--umi-tag` has no default (pipelines differ: e.g. `UB` corrected, `UR` raw UMIs). The output directory holds
+`alleles_cdna.h5ad` (UMI-collapsed allele counts per cell x SNP, the layout of `alleles_dna.h5ad`) and
+`cdna_votes.tsv.gz` (one haplotype vote per cell x UMI x unit, unit = phase set x 100 kb bin). The DNA outputs are never touched.
+
+The cDNA layer must match the DNA layer, or `cdna_support()` refuses it: run every chromosome that has SNPs in the VCF
+(a chromosome without SNPs, usually chrY and chrM, need not be run), merge them in the order of the DNA layer, and use
+the `--snps`, `--phased` and `--vcf-sample` of the DNA extraction. One run takes one cDNA BAM and one cell list: a
+sample of several libraries needs one cDNA layer per library, combined with its DNA extraction (section 4). Merge
+order, failed jobs and the barcode checks are described in the
+[extractor README](https://github.com/ljwharbers/lasco/blob/main/python/README.md).
+
+## 6. The extraction directory
+
+`call_scn(dir)` reads three files of the directory:
+
+- `bins_<tag>.h5ad`, by default `bins_100kb.h5ad` (AnnData, named after the bin size; `bins_file()` finds it):
+  `X` = clean fragments per cell (rows) x bin (columns); `var` per bin: `chrom`, `start`, `end` (0-based, half-open),
+  `gc`, `frac_blacklist`, `frac_trf`, `is_centromere`, `peak_bp`; `obs` per cell: the QC counts below.
+- `fragments.tsv.gz` + `.tbi` (bgzipped, tabix-indexed, one header line starting with `#`): one row per fragment with
+  columns `chrom, start, end, cell, strand, mapq, flags, len, piece, npieces, hap, nsnp, ps, read_id`. `hap` is the
+  fragment's haplotype from the phased SNPs it covers (0 none, 1 haplotype A, 2 haplotype B, 3 ambiguous) and `ps`
+  the phase set of its first phased SNP (-1 none; `--vote-ps majority` changes this). `flags` is a bit field (bits
+  listed in the [extractor README](https://github.com/ljwharbers/lasco/blob/main/python/README.md)); fragments without
+  bit 8 (start in the blacklist) are the clean fragments of the depth layers. The caller collapses a cell's fragments closer than `mol_gap` (2 kb) into one molecule with one
+  vote; the opt-in caller parameters `mol_split_ps` and `votes_clean` change the votes (see `caller_defaults()`).
+- `cells_qc.tsv`: per cell `n_pass` (passing records), `n_clean` (outside the blacklist), `frac_mapq60`, `frac_chrM`,
+  ... The caller's cell QC (`cell_qc()`) keeps cells with at least 5,000 clean fragments, at least half of them at
+  MAPQ 60 and at most 20 % on chrM.
+
+Also written: `alleles_dna.h5ad` (allele counts per cell x SNP), `summary.json` and `partials/` (the per-chromosome
+pieces). Layers, merge rules and the options behind them are in the
+[extractor README](https://github.com/ljwharbers/lasco/blob/main/python/README.md).
+
+The package's simulator writes the same layout (`d` is the directory of section 3):
+
+```{r layout}
+b = read_bins_h5ad(bins_file(d))
+dim(b$counts)
+head(b$bins)
+head(read_fragments(file.path(d, "fragments.tsv.gz")))
+```
