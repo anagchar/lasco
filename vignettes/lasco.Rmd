@@ -16,43 +16,37 @@ LASCO (Long-read Allele-specific Single-cell Copy number) calls copy-number alte
 which every read carries a 10x Multiome cell barcode and is sequenced on Oxford Nanopore. Per cell and region it
 combines two channels:
 
-- **depth**: fragments per region against an expected count from a reference (cells of the same cell type in normal
-  tissue, a GC / mappability model in tumours), scored as a z against a Student-t null;
+- **depth**: fragments per region against an expected count (cells of the same type in normal tissue, a GC /
+  mappability model in tumours), scored as a z against a Student-t null;
 - **read-phased alleles**: every molecule that covers a phased heterozygous SNP votes for one haplotype; allelic
   imbalance is scored with beta-binomial likelihood ratios.
 
 Two modes:
 
-- **normal tissue** (`mode = "normal"`): rare, cell-private events. Thresholds come from null cells (cells the caller
-  selects as copy-number neutral, or that you give), cross-validated at 1 false call per 1,000 null cell-regions; cells
-  are also called in pools (random pools within a cell type, chromatin-kNN pools). Named events (`events`) are called
-  per cell; their pooled calls are off by default (`pool_events`: experimental, not calibrated per event).
-- **tumour** (`mode = "tumour"`): clones. The caller discovers clones, fits their allele-specific copy-number states,
-  re-assigns every cell by likelihood and reports per-cell calls inherited from the clone or confirmed by the cell.
+- **normal tissue** (`mode = "normal"`): rare, cell-private events, per cell and in pools (random pools within a cell
+  type, chromatin-kNN pools). Thresholds come from null cells (cells the caller selects as copy-number neutral, or
+  that you give), cross-validated at 1 false call per 1,000 null cell-regions. Pooled calls of named events
+  (`pool_events`) are experimental (not calibrated per event) and off by default.
+- **tumour** (`mode = "tumour"`): clones, their allele-specific copy-number states, the assignment of every cell by
+  likelihood, and per-cell calls inherited from the clone or confirmed by the cell.
 
 ## The workflow
 
-1. **Phase** heterozygous SNPs of the sample (e.g. Clair3 + longphase on the pooled BAM) and select them with
-   `lasco select-hets`. For normal tissue, one phase set per chromosome is recommended, from a read-aware population
-   phase of the same sample (WhatsHap and SHAPEIT4; or the read-backed blocks oriented against a population phase
-   with `lasco hybrid-phase`). Its switch error rate
-   decides how many per-cell losses and copy-neutral LOH normal mode finds, and no route is correct along a whole
-   chromosome; see `vignette("lasco-inputs")` for measured routes. Tumour mode can use the blocks as they are.
-2. **Extract** with the Python package `lasco` (`lasco run`): per-cell 100 kb bin counts, a fragment table with
-   the haplotype of every fragment, and per-cell QC. A sample of several libraries is extracted one library at a
-   time and joined with `lasco combine`.
-3. **Call** on the command line (`call_scn.R`, a script shipped with the package) or in R (`call_scn()`); both write
-   the same run (see [Two routes](#two-routes-command-line-or-r)).
-
-`vignette("lasco-inputs")` describes steps 1 and 2, the input files and the cell metadata;
-`vignette("lasco-outputs")` the result tables.
+1. **Phase** the heterozygous SNPs of the sample (e.g. Clair3 + longphase on the pooled BAM) and select them with
+   `lasco select-hets`. For normal tissue, one phase set per chromosome is recommended, and its switch error rate
+   decides how many per-cell losses and copy-neutral LOH normal mode finds; tumour mode can use the blocks as they
+   are. The recipe is in `vignette("lasco-inputs")`, the measured routes and limits in `vignette("lasco-phasing")`.
+2. **Extract** with `lasco run`: per-cell 100 kb bin counts, a fragment table with the haplotype of every fragment,
+   and per-cell QC. Several libraries of one sample are extracted one at a time and joined with `lasco combine`.
+3. **Call** on the command line (`call_scn.R`) or in R (`call_scn()`); both write the same run (see
+   [Two routes](#two-routes-command-line-or-r)). The result tables are described in `vignette("lasco-outputs")`.
 
 ## A run on simulated data
 
 The package simulates SPLONGGET-like data and writes it in the layout the extractor produces. Here: 120 cells of
 normal tissue (female) in three cell types, a few cells carrying private events (a chr1p loss, a chr8 gain), and one
 phase block per chromosome (chromosome-scale phasing without switch errors; real population phasing has them, and
-none is correct along a whole chromosome, see `vignette("lasco-inputs")`).
+none is correct along a whole chromosome, see `vignette("lasco-phasing")`).
 
 ```{r sim}
 library(lasco)
@@ -128,10 +122,10 @@ stratum, see `--help`).
 ## Two routes: command line or R
 
 Phasing site selection and extraction run on the command line; from the cell metadata to the track plots every step
-runs either on the command line or in R, and the MEDICC2 input is written in R. The package ships two command-line
-scripts, `call_scn.R` (`call_scn()` + `write_lasco()`) and `plot_cells.R` (`cell_tracks()` + `plot_cells_pdf()`).
-They are on the PATH in the container, and in a conda environment built from a checkout with the `install` line of
-the README. Otherwise run them with `Rscript <path>`, the path being
+runs on the command line or in R, and the MEDICC2 input is written in R. The package ships two scripts, `call_scn.R`
+(`call_scn()` + `write_lasco()`) and `plot_cells.R` (`cell_tracks()` + `plot_cells_pdf()`). They are on the PATH in
+the container and in a conda environment built from a checkout with the `install` line of the README; otherwise run
+them with `Rscript <path>`, the path being
 
 ```{r script}
 system.file("scripts", "call_scn.R", package = "lasco")
@@ -187,24 +181,12 @@ move them.
 
 Tumour mode needs read-phased alleles (the allele votes drive the clone discovery). Phase blocks of longphase are not
 oriented between blocks; the caller orients them per clone. Optional inputs: cells known to be normal (`flat` in the
-cell metadata: they set the input depth and allelic null; the reference pool is always the normal clone the caller
-finds), groups for the block orientation (`groups`, e.g. spatial regions), known events (`events`, reported as their
-own regions) and multiplet probabilities (`multiplets`).
+cell metadata), groups for the block orientation (`groups`, e.g. spatial regions), known events (`events`, reported as
+their own regions) and multiplet probabilities (`multiplets`).
 
-The depth reference of tumour mode is the `model` normalisation (`normalise_depth()`): a robust Poisson GLM of the bin
-counts on GC and mappability proxies shared by all cells, then a per-cell GC trend. By default that trend is a lowess
-of the per-bin log ratios, which at low depth (most 100 kb bins holding 0 or 1 fragments) adds a GC bias that depends
-on the cell's depth; `gc_method: "ratio"` in the caller parameters estimates it instead from summed counts in GC
-quantile groups, which is unbiased at every depth. The trend is fixed when the features are built, so features
-computed before the change must be recomputed.
-
-The run below flags no normal cells. The input null is then fitted on the cells that `tumour_null_fit()` finds
-without a call on the null rows, the run warns that flagged cells give a better null, and its notes (`res_t$notes`)
-say which null was used. Those cells are the normal cells only when the sample has some and the null rows separate
-them from the tumour: in a tumour whose cells share clonal events on the null rows, the selection can settle on
-tumour cells, and the run also warns when it keeps more than two thirds of the cells. When no stable set exists the
-null is fitted on all cells, tumour cells included, so it absorbs the tumour's events (a note says so). When you know
-the normal cells (e.g. from a matched RNA annotation), flag them as `flat`.
+When you know the normal cells (e.g. from a matched RNA annotation), flag them as `flat`: they set the input depth and
+allelic null (the reference pool is always the normal clone the caller finds). Without them, as in the run below, the
+null is fitted on cells the caller selects, which is weaker (the run warns; see `vignette("lasco-calling-details")`).
 
 ```{r tumour, eval = FALSE}
 res_t = call_scn("results/tumour/extract", mode = "tumour", sex = "male",
@@ -213,9 +195,10 @@ res_t$clones
 head(res_t$segments)
 ```
 
-MEDICC2 trees of the clones: `medicc2_pieces()` cuts the clone segments into common pieces,
-`orient_clone_states()` assigns each clone's allele-specific copy numbers (`cn_a`, `cn_b`) from the molecule votes of
-the features, and `medicc2_table()` makes MEDICC2's input table (write it yourself):
+The clone tables (`clones`, `segments`, `assignments`) are described in `vignette("lasco-outputs")`. MEDICC2 trees of
+the clones: `medicc2_pieces()` cuts the clone segments into common pieces, `orient_clone_states()` assigns each
+clone's allele-specific copy numbers (`cn_a`, `cn_b`) from the molecule votes of the features, and `medicc2_table()`
+makes MEDICC2's input table (write it yourself):
 
 ```{r medicc2, eval = FALSE}
 feat = cell_features("results/tumour/extract", method = "model", sex = "male")
