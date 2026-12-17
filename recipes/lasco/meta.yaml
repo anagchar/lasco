@@ -1,7 +1,7 @@
-# Bioconda recipe of lasco (the Python extractor), release 0.2.0: version and sha256 of
-# https://github.com/ljwharbers/lasco/archive/refs/tags/v0.2.0.tar.gz (submitted to bioconda/bioconda-recipes).
+# Bioconda recipe of lasco (the Python extractor), release 0.2.1: version and sha256 of
+# https://github.com/ljwharbers/lasco/archive/refs/tags/v0.2.1.tar.gz (for bioconda/bioconda-recipes).
 # At the next release set both again (CONTRIBUTING.md, release checklist).
-{% set version = "0.2.0" %}
+{% set version = "0.2.1" %}
 {% set python_min = "3.10" %}
 
 package:
@@ -10,7 +10,7 @@ package:
 
 source:
   url: https://github.com/ljwharbers/lasco/archive/refs/tags/v{{ version }}.tar.gz
-  sha256: 8ddf48ccd49e1c522d0624f7d7023d760933baae74867885edba250d1f373b78
+  sha256: b17435a6bdceefa976896c144c58d9704bdd0b278cdfc51aefe62f4979983ef9
 
 build:
   noarch: python

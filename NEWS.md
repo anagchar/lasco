@@ -1,3 +1,5 @@
+# lasco (development version)
+
 # lasco 0.2.1
 
 * Documentation: `vignette("lasco-outputs")` explains the output columns that were only listed or not named: a
