@@ -523,6 +523,9 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
   phasing = match.arg(phasing, c("auto", "chromosome", "block", "loo", "mirrored"))
   phasing_req = if (is.null(features)) phasing else NA_character_   # ignored with precomputed features
   sex = check_sex(sex, "call_scn")
+  # event strings checked before the feature step, which reads the depth first and parses them only then
+  if (is.character(events) || is.list(events) && !is.data.frame(events))
+    tryCatch(parse_region(unlist(events)), error = function(e) stop("call_scn: `events`: ", conditionMessage(e), call. = FALSE))
   # caller argument blocks of the parameters (caller_params `normal:` / `tumour:`); caller_args take precedence
   sp = split_params(params)
   params = fill_params(sp$params)                       # a partial list means the defaults for the rest
