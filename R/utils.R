@@ -74,7 +74,8 @@ parse_region = function(x, chrom_sizes = NULL) {
     if (!nzchar(trimws(chrom))) bad(r, "empty chromosome")
     s = 0; e = NA_real_
     if (grepl(":", r, fixed = TRUE)) {
-      if (length(parts) != 2) bad(r, if (length(parts) > 2) "more than one ':'" else "empty coordinate")
+      if (nchar(gsub("[^:]", "", r)) > 1) bad(r, "more than one ':'")
+      if (length(parts) != 2) bad(r, "empty coordinate")
       se = parts[2]
       if (nchar(gsub("[^-]", "", se)) > 1) bad(r, "more than one '-'")
       i = regexpr("-", se, fixed = TRUE)

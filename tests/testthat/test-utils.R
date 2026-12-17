@@ -18,8 +18,9 @@ test_that("parse_region: plain, comma and scientific coordinates; open ends; the
 test_that("parse_region: a string that is not chrom, chrom:start-end or chrom:start- stops naming it", {
   bad = c("chr20:28e6x-", "chr1:5Mb-", "chr1:5,000kb-", "chr1:-5000", "chr1:-5-100", "chr1:1e-3", "chr1:1.5-10", "chr1:1,5e6-", "chr1:1,00-", "chr1:,100-",
           "chr1:10-2.5", "chr1:0x10-", "chr1:1e400-", "chr1:100-50", "chr1:100-100", ":100-200", " :1-2", "chr1:",
-          "chr1:1:2", "", "  ")
+          "chr1:1:2", "chr1:100-200:", "chr1:5e6:", "chr1::", "chr1:100-200-", "chr1:100--", "", "  ")
   for (b in bad) expect_error(parse_region(b), paste0("cannot read region '", b, "'"), fixed = TRUE, info = b)
+  for (b in c("chr1:100-200:", "chr1:5e6:", "chr1::")) expect_error(parse_region(b), "(more than one ':')", fixed = TRUE, info = b)
   expect_error(parse_region(NA_character_), "cannot read region 'NA'", fixed = TRUE)
   expect_error(parse_region(c("chr1", "chr2:3e6-1e6", "chr3")), "region 'chr2:3e6-1e6' (start must be below end)", fixed = TRUE)
   expect_error(parse_region("chr1:5Mb-"), "expected chrom, chrom:start-end or chrom:start-", fixed = TRUE)
