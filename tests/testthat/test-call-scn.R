@@ -1559,8 +1559,7 @@ test_that("plot_cells.R on a call_scn.R --features run reads the recorded featur
   expect_true(any(grepl("the centromere table of the run's precomputed features is not recorded", log, fixed = TRUE)),
               info = paste(log, collapse = "\n"))
   expect_true(any(grepl("centromeres hg38 (package)", log, fixed = TRUE)), info = paste(log, collapse = "\n"))
-  # the other unusable files, each with its own matching stamp: not an .rds, no votes (built without keep_votes), none of
-  # the run's cells
+  # other unusable files, each with a matching stamp so the usability check is reached
   not_rds = file.path(tempdir(), "callscn_cli_pre_not_rds.rds")
   writeLines("not an rds", not_rds)
   fv = fe
