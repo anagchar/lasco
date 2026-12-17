@@ -45,10 +45,10 @@ both). `read_lasco(out)` reads a written run back. The rules behind the columns 
 | `cell` | the cell (normal mode pools: the pool id; tumour mode clone rows: the clone) |
 | `region`, `class`, `chrom`, `start`, `end` | the region (0-based, half-open) and its class: `arm`, `chrom`, `5Mb` ... `50Mb`, `event` |
 | `state` | `loss` (1:0), `gain` (2:1), `cnloh` (2:0, copy-neutral LOH), `gain_as`, `amp`, `del`, `neutral`, or a clone state label |
-| `score`, `thr` | the region score (a log-likelihood ratio against neutral) and its null threshold (`thr` is the null quantile itself) |
+| `score`, `thr` | the region score (a log-likelihood ratio against neutral; pool rows: by default the leave-one-out robust score `s_rob` standardised per region, `?call_pools`) and its null threshold (`thr` is the null quantile itself; tumour clone rows: the segment LLR and `min_llr`) |
 | `called` | `score > max(thr, 0)`: a call needs both the threshold and a positive score, so a negative null threshold (possible in classes with many allele votes) never calls a row on which neutral is at least as likely. A window gain is called by the [window gain rule](lasco-calling-details.html#window-gain-rule-normal-mode) and need not exceed `thr` |
 | `level` | `cell`, `pool` or `clone` |
-| `source` | `cell` (the cell's own evidence), `inherited` (from its clone or pool) or `confirmed` (a clone call the cell's own evidence confirms) |
+| `source` | `cell` (the row's own evidence: a cell, pool or clone), `inherited` (tumour mode: from its clone) or `confirmed` (a clone call the cell's own evidence confirms) |
 | `reportable` | the call survives the nesting rules (e.g. a chromosome gain is not reported inside a stronger nested arm loss) |
 | `resolved` | normal mode, per cell: why a rule changed the row (NA = unchanged); values below |
 | `gate_z`, `gate_thr` | normal mode with `gain_gate: "z"` or the window gain rule: the depth z of a gated gain and its bound; a gain has depth support when `gate_z > gate_thr` ([rule](lasco-calling-details.html#the-score-rule-and-the-gain-depth-gate)) |
@@ -121,24 +121,29 @@ block-only phasing. `scores.tsv.gz` holds the same columns plus the scores.
 ## Thresholds and the null
 
 `thresholds.tsv`: one row per score (`score`), region class, depth stratum and cross-validation fold (`fold`; 0 =
-trained on all null rows), with the null quantile `q`, the threshold `thr`, the number of null rows `n_null` and
-`pooled_fallback` (a group with too few null rows took the threshold pooled over strata). Normal mode: `level` (cell or
-pool); tumour mode: `hyp` (the clone hypothesis). Named `event` regions have no null rows of their own and use the
+trained on all null rows), with the quantile level `q` (`null_q`), the threshold `thr`, the number of null rows
+`n_null` (pooled thresholds: null pool-regions) and `pooled_fallback` (a group with too few null rows took the
+threshold of a coarser group, e.g. its class pooled over strata). Normal mode: `level` (`cell`, `pool_type`,
+`pool_knn`); tumour mode: `hyp` (the clone hypothesis, with `confirm_null: "matched"`, the default). Named `event`
+regions have no null rows of their own and use the
 thresholds of their `sd_class` (column `borrowed_from`, present when a run has events; the pooled ones only with
-`pool_events`). With the one-copy model, `sexgrp` and `null_source` key the thresholds of chrX / chrY ([One-copy
+`pool_events`). For a male, `sexgrp` (`A`, `X`, `Y`) keys the pooled thresholds of the sex chromosomes (`pool_sex_thr`,
+the default) and, with the one-copy model, the per-cell ones, whose source `null_source` gives ([One-copy
 model](lasco-calling-details.html#one-copy-model-of-male-sex-chromosomes-normal-mode-opt-in)).
 
 `null_fit.tsv`: the depth null (Student-t per class x stratum, `kind` `depth_t`) and the allelic overdispersion `rho`
 (`allelic_rho`). Normal mode adds `allelic_rho_window`, the overdispersion of the windowed allele term, when that term
-is computed. A `reference_thr` row (column `thr`) is written when the null fit holds a single reference threshold.
-Tumour mode adds the null of the per-cell confirmation: `depth_t_confirm` (always the input depth t)
-and `allelic_rho_confirm` (refitted on the reference pool with `ref_null = "rho"`, else the input rho).
+is computed. Tumour mode adds `reference_thr` (column `thr`: the allelic threshold that cleans the reference pool,
+`clean_reference()`) and the null of the per-cell confirmation: `depth_t_confirm` (always the input depth t)
+and `allelic_rho_confirm` (refitted on the reference pool with `ref_null = "rho"` and at least `min_ref` pool cells,
+else the input rho).
 
-`false_calls.tsv` (normal mode), per class x stratum: `n_null` null rows, `n_called` and `per_1000` false calls of
+`false_calls.tsv` (normal mode), per class x stratum (and `all`): `n_null` null rows, `n_called` and `per_1000` false calls of
 the combined score; with the window gain rule `n_window_gain` (null rows passing the rule, either tier; of them
 `n_window_gain2` of the second tier) and `window_gain_per_1000`
-([Null rate of window gains](lasco-calling-details.html#null-rate-of-window-gains)). `false_events.tsv`: per state,
-`n_cells`, `arm_calls_per_cell` and `frac_cells`, the false arm events of the null cells.
+([Null rate of window gains](lasco-calling-details.html#null-rate-of-window-gains)). `false_events.tsv`: per state
+(`any`, `loss`, `gain`, `cnloh`), `n_cells` null cells, `arm_calls_per_cell` their mean false autosomal arm calls and
+`frac_cells` the fraction of them with at least one.
 
 `expected_false.tsv` (normal mode), one row per class x state x chromosome group. These are lower bounds
 ([why](lasco-calling-details.html#why-the-expected-false-counts-are-lower-bounds)).
@@ -197,9 +202,10 @@ the combined score; with the window gain rule `n_window_gain` (null rows passing
 | `trunk` | the clone's trunk |
 | `doublet` | a doublet clone, dissolved: flagged as a mixture of two other clones by an EM round since the clone ids were last numbered; it has no segments or assigned cells, and its other columns are empty; every doublet flag of the run, also of earlier clone ids, is in the result's `null_fit$clones$doublet_log` |
 
-`assignments.tsv`, per cell: the likelihood-best `clone`, its `posterior`, the margin to the second clone
-(`ll_margin`), whether the cell looks like a doublet of two clones (`doublet_like`, `pair`, `p_mix`), and `confident`
-(posterior >= 0.9, not doublet-like).
+`assignments.tsv`, per cell: the likelihood-best `clone`, its `posterior` (with `same_post: "group"`, the default,
+summed over the clones of its trunk whose states differ on less than `same_dist`; its own: `post_clone`), the
+log-likelihood margin to the second clone (`ll_margin`), whether the cell looks like a doublet of two clones
+(`doublet_like`, `pair`, `p_mix`), and `confident` (posterior >= `min_post`, 0.9 by default, and not doublet-like).
 
 ## cDNA support (tumour mode, opt-in)
 
@@ -228,12 +234,14 @@ The other columns (`size_mb`, `confident`, `comparison`, `n_carriers_cdna`, `n_c
 `n_units`, `n_umi`, `n_umi_comparison`, `stat`, `null_q95`, `support`, `null_false`) are listed in
 `?cdna_support`.
 
-Outcomes:
+Outcomes, in this order:
 
+- `no power`: the event has no comparison cells, the null is too small (no class not longer than the event has
+  `min_null` (100) usable tiles), the carriers have fewer than `min_umi` (50) UMIs on the event, or the comparison
+  cells have none there;
 - `supported`: p <= `alpha` (0.05);
-- `not supported`: p > `alpha` and `expected_shift` at least `min_shift`;
-- `no power`: the event has no comparison cells, the null is too small (no class has `min_null` tiles), the carriers
-  have fewer than `min_umi` (50) UMIs on the event, or `expected_shift` is below `min_shift`.
+- `no power`: `expected_shift` is NA or below `min_shift`;
+- `not supported`: otherwise (p > `alpha` and `expected_shift` at least `min_shift`).
 
 ## The object
 
@@ -253,7 +261,7 @@ res$thresholds[level == "cell" & fold == 0][1:5, .(score, class, stratum, q, thr
 out = file.path(tempdir(), "out_caller")
 invisible(write_lasco(res, out))
 res2 = read_lasco(out)
-identical(res2$calls, res$calls)
+all.equal(res2$calls, res$calls)
 ```
 
 The components of the object:
