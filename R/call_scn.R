@@ -524,6 +524,9 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
   phasing = match.arg(phasing, c("auto", "chromosome", "block", "loo", "mirrored"))
   phasing_req = if (is.null(features)) phasing else NA_character_   # ignored with precomputed features
   sex = check_sex(sex, "call_scn")
+  # event strings checked before the feature step, which reads the depth first and parses them only then
+  if (is.character(events) || is.list(events) && !is.data.frame(events))
+    tryCatch(parse_region(unlist(events)), error = function(e) stop("call_scn: `events`: ", conditionMessage(e), call. = FALSE))
   # caller argument blocks of the parameters (caller_params `normal:` / `tumour:`); caller_args take precedence
   sp = split_params(params)
   params = fill_params(sp$params)                       # a partial list means the defaults for the rest
@@ -1038,8 +1041,11 @@ utils::globalVariables("part")
 #' Flat tables: `cells.tsv` (cell, qc, stratum, fold, null_cell, n_calls, n_events, clone / posterior /
 #' doublet_like / ref_pool when present), `calls.tsv` (cell- and clone-level calls: called rows in normal mode,
 #' all inherited / confirmed rows in tumour mode), `pooled_calls.tsv` (called pool rows), `events.tsv`,
-#' `thresholds.tsv`, `null_fit.tsv` (depth t rows + rho; tumour mode also the confirmation null: `depth_t_confirm` rows,
-#' always the input depth t, and `allelic_rho_confirm`, refitted on the reference pool with `ref_null = "rho"`), `false_calls.tsv` + `false_events.tsv` + `expected_false.tsv`
+#' `thresholds.tsv`, `null_fit.tsv` (depth t rows + rho; normal mode with the windowed allele term also
+#' `allelic_rho_window`; tumour mode also `reference_thr`, the threshold of [clean_reference()], and the confirmation
+#' null: `depth_t_confirm` rows, always the input depth t, and `allelic_rho_confirm`, refitted on the reference pool
+#' with `ref_null = "rho"` and at least `min_ref` pool cells, else the input rho), `false_calls.tsv` +
+#' `false_events.tsv` + `expected_false.tsv`
 #' (normal mode; [event_fdr()]), `null_selection_check.tsv` (normal mode with `call_scn(null_check = TRUE)`),
 #' tumour mode: `clones.tsv`, `assignments.tsv`, `clone_segments.tsv`, `clone_profiles.tsv.gz`,
 #' `reference_pool.txt`; `regions.tsv`; `result.rds` (the object without scores and features), `params.yaml` (normal

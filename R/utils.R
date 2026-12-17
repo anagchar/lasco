@@ -47,19 +47,41 @@ c_sort = function(x) {
 utils::globalVariables("u_")
 
 #' Parse a region string "chr20:28000000-" or "chr5" into a data.table
+#'
+#' A coordinate is a whole non-negative number: plain digits, digits with thousands commas (`1,000,000`) or
+#' scientific notation (`28e6`, `1.22e+08`); blanks around it are ignored. `chrom:start` without a dash is open-ended
+#' like `chrom:start-`. Anything else (an empty chromosome or start, a negative, fractional or unreadable coordinate,
+#' an `NA` or empty string, a start not below the end) stops with an error that names the region string.
 #' @param x character vector of regions (`chrom`, `chrom:start-end`, `chrom:start-`)
 #' @param chrom_sizes optional named integer vector to fill open ends
 #' @return data.table with columns region, chrom, start, end (0-based half-open; NA end = chromosome end)
 #' @export
 parse_region = function(x, chrom_sizes = NULL) {
+  bad = function(r, why) stop(sprintf("parse_region: cannot read region '%s' (%s); expected chrom, chrom:start-end or chrom:start-",
+                                      r, why), call. = FALSE)
+  coord = function(v, r) {
+    v = trimws(v)
+    if (grepl("^[0-9]{1,3}(,[0-9]{3})+$", v)) v = gsub(",", "", v, fixed = TRUE)
+    n = if (grepl("^([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE]\\+?[0-9]+)?$", v)) as.numeric(v) else NA_real_
+    if (is.na(n) || !is.finite(n) || n != round(n))
+      bad(r, if (nzchar(v)) sprintf("'%s' is not a whole non-negative number", v) else "empty coordinate")
+    n
+  }
   out = lapply(x, function(r) {
+    if (is.na(r) || !nzchar(trimws(r))) bad(r, "empty")
     parts = strsplit(r, ":", fixed = TRUE)[[1]]
     chrom = parts[1]
+    if (!nzchar(trimws(chrom))) bad(r, "empty chromosome")
     s = 0; e = NA_real_
-    if (length(parts) > 1) {
-      se = strsplit(parts[2], "-", fixed = TRUE)[[1]]
-      s = as.numeric(gsub("[^0-9]", "", se[1]))
-      if (length(se) > 1 && nzchar(se[2])) e = as.numeric(gsub("[^0-9]", "", se[2]))
+    if (grepl(":", r, fixed = TRUE)) {
+      if (nchar(gsub("[^:]", "", r)) > 1) bad(r, "more than one ':'")
+      if (length(parts) != 2) bad(r, "empty coordinate")
+      se = parts[2]
+      if (nchar(gsub("[^-]", "", se)) > 1) bad(r, "more than one '-'")
+      i = regexpr("-", se, fixed = TRUE)
+      s = coord(if (i > 0) substr(se, 1, i - 1) else se, r)
+      if (i > 0 && nzchar(trimws(substring(se, i + 1)))) e = coord(substring(se, i + 1), r)
+      if (!is.na(e) && s >= e) bad(r, "start must be below end")
     }
     if (is.na(e) && !is.null(chrom_sizes) && chrom %in% names(chrom_sizes)) e = as.numeric(chrom_sizes[[chrom]])
     data.table(region = r, chrom = chrom, start = s, end = e)

@@ -1740,6 +1740,8 @@ R/cli.R	cli_sample	cli
 R/cli.R	cli_sample	io
 R/cli.R	cli_sample	robust-cli-io
 R/cli.R	cli_write	cli
+R/cli.R	parse_event_arg	call-scn
+R/cli.R	parse_event_arg	cli
 R/cli.R	parse_event_arg	features
 R/clones_assign.R	add_normal_clone	call-scn
 R/clones_assign.R	add_normal_clone	cdna-support
@@ -4026,6 +4028,7 @@ R/utils.R	locate_bins	loh-label
 R/utils.R	locate_bins	multi-seed
 R/utils.R	locate_bins	robust-tumour
 R/utils.R	locate_bins	simulate
+R/utils.R	parse_region	call-scn
 R/utils.R	parse_region	cli
 R/utils.R	parse_region	features
 R/utils.R	parse_region	io

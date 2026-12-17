@@ -902,6 +902,37 @@ test_that("call_scn.R runs on --dir / --out alone, without a sample yaml", {
   expect_true(any(grepl("sample yaml not found: .*no_such_sample.yaml", log3)))
 })
 
+test_that("call_scn: a malformed event string stops before the feature step reads the extraction directory", {
+  nodir = file.path(tempdir(), "no_such_extraction")
+  for (m in c("normal", "tumour")) {
+    expect_error(call_scn(nodir, m, sex = "female", events = c(g20 = "chr20:28e6x-", "chr2"), embedding = FALSE, verbose = FALSE),
+                 "call_scn: `events`: parse_region: cannot read region 'chr20:28e6x-'", fixed = TRUE, info = m)
+    expect_error(call_scn(nodir, m, sex = "female", events = list(a = "chr2", b = "chr1:-5000"), embedding = FALSE, verbose = FALSE),
+                 "cannot read region 'chr1:-5000'", fixed = TRUE, info = m)
+  }
+  # well-formed strings (scientific notation too) and a table pass the check: the run stops later, on the directory
+  for (ev in list(c(g20 = "chr20:28e6-"), data.table(region = "x", chrom = "chr1", start = 5, end = 1))) {
+    err = tryCatch(suppressWarnings({call_scn(nodir, "normal", sex = "female", events = ev, embedding = FALSE, verbose = FALSE)
+                                     "no error"}), error = conditionMessage)
+    expect_match(err, "no bins file", fixed = TRUE)
+    expect_match(err, "no_such_extraction", fixed = TRUE)
+  }
+})
+
+test_that("call_scn.R: a malformed --events region fails before the depth is read and writes nothing", {
+  skip_if_not(testthat::is_checking() || isTRUE(as.logical(Sys.getenv("LASCO_TEST_CLI", "FALSE"))))
+  script = system.file("scripts", "call_scn.R", package = "lasco")
+  rs = file.path(R.home("bin"), "Rscript")
+  out = file.path(tempdir(), "callscn_cli_bad_events")
+  unlink(out, recursive = TRUE)
+  log = suppressWarnings(system2(rs, c(script, "--dir", sim_dir("sim_norm_f"), "--out", out, "--sex", "female",
+                                       "--events", shQuote("g20=chr20:28e6-;chr2:5Mb-")), stdout = TRUE, stderr = TRUE))
+  expect_false(is.null(attr(log, "status")))
+  expect_true(any(grepl("call_scn.R: parse_region: cannot read region 'chr2:5Mb-'", log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  expect_false(any(grepl("cell_features", log, fixed = TRUE)))
+  expect_false(dir.exists(out))
+})
+
 test_that("make_cell_meta builds the cell metadata from cells_qc and user labels", {
   qc = data.table(cell = c("AAAC-1", "AAAG", "AAAT"), n_clean = c(40000, 25000, 900))
   types = data.table(cell = c("AAAC", "AAAG", "CCCC"), cell_type = c("epi", "immune", "epi"))
