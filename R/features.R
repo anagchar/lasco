@@ -1048,7 +1048,7 @@ apply_cell_meta = function(meta, cell_meta) {
 #' @param null_exclude chromosomes / regions without null rows (known events)
 #' @param phasing "auto", "chromosome", "block" (= "loo"), "loo" or "mirrored". `auto` = `chromosome` when
 #'   [detect_phasing()] finds chromosome-wide phase sets, else `loo`. Chromosome-wide phasing is recommended for
-#'   normal tissue (`lasco hybrid-phase`; `vignette("lasco-inputs")` for its limits): `loo` orients each
+#'   normal tissue (`lasco hybrid-phase`; `vignette("lasco-phasing")` for its limits): `loo` orients each
 #'   block by the other cells, cannot show allelic events carried by few cells and aligns allelic bias shared by all
 #'   cells
 #' @param groups NULL, the name of a `cell_meta` column, a vector named by cell, or one label per kept

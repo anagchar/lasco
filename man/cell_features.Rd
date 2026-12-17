@@ -60,7 +60,7 @@ the package, \code{\link[=hg38_centromeres]{hg38_centromeres()}})}
 
 \item{phasing}{"auto", "chromosome", "block" (= "loo"), "loo" or "mirrored". \code{auto} = \code{chromosome} when
 \code{\link[=detect_phasing]{detect_phasing()}} finds chromosome-wide phase sets, else \code{loo}. Chromosome-wide phasing is recommended for
-normal tissue (\verb{lasco hybrid-phase}; \code{vignette("lasco-inputs")} for its limits): \code{loo} orients each
+normal tissue (\verb{lasco hybrid-phase}; \code{vignette("lasco-phasing")} for its limits): \code{loo} orients each
 block by the other cells, cannot show allelic events carried by few cells and aligns allelic bias shared by all
 cells}
 

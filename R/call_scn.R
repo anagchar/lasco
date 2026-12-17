@@ -434,7 +434,7 @@ utils::globalVariables(c("st", "k", "region", "wgn_", "k0_", "n_window_gain", "w
 #' for this re-orientation, and the orientation is the one the features record, or `auto` when that is what `auto`
 #' gives for their regime); the features object given is not changed and the capped votes are not stored. The cap is
 #' for a chromosome-scale (hybrid) phase in tumour mode, whose population phase has switch errors that make clone
-#' discovery collapse; see `vignette("lasco-inputs")`. The run notes give the span, the chromosomes (with
+#' discovery collapse; see `vignette("lasco-phasing")`. The run notes give the span, the chromosomes (with
 #' `"auto"`) and the regime before and after the cap; normal mode ignores `phase_span` (an explicit number with a run
 #' note).
 #' @param dir extraction directory (the bins file `bins_<tag>.h5ad`, by default `bins_100kb.h5ad`; fragments.tsv.gz +
@@ -497,7 +497,7 @@ utils::globalVariables(c("st", "k", "region", "wgn_", "k0_", "n_window_gain", "w
 #'   "block", "loo" or "mirrored"; both modes; ignored with precomputed `features`). Normal mode with `loo` on
 #'   block phasing (read-backed blocks without a population phase) gives a warning and a run note: it aligns allelic
 #'   bias shared by all cells (false per-cell events) and cannot show allelic events carried by few cells, so
-#'   chromosome-scale phasing is recommended (`lasco hybrid-phase`; `vignette("lasco-inputs")` for its
+#'   chromosome-scale phasing is recommended (`lasco hybrid-phase`; `vignette("lasco-phasing")` for its
 #'   limits). `chromosome` on block phasing (overall, or on a chromosome with votes) and, in normal
 #'   mode, `mirrored` (a diagnostic orientation) also give a warning and a run note; so does tumour mode on
 #'   chromosome-scale phasing (read-based blocks, oriented per clone, are preferable there)
