@@ -1,4 +1,4 @@
-# lasco (development version)
+# lasco 0.2.1
 
 * Documentation: `vignette("lasco-outputs")` explains the output columns that were only listed or not named: a
   per-cell table for `cells.tsv`, the pool-row columns (`n`, `s_comb`, `s_loo`, `s_comb_llr`) and `fold` / `f_state`

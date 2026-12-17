@@ -23,12 +23,12 @@ The repository holds two packages, both named `lasco`, that are used together:
 Container (Docker / Apptainer / Singularity; R, Python, both packages and htslib):
 
 ```bash
-apptainer pull docker://ghcr.io/ljwharbers/lasco:0.2.0
-apptainer exec lasco_0.2.0.sif lasco --help
+apptainer pull docker://ghcr.io/ljwharbers/lasco:0.2.1
+apptainer exec lasco_0.2.1.sif lasco --help
 ```
 
 This README and the documentation site describe the development version on `main`, which may have options newer than
-the latest release (here 0.2.0; see [NEWS](https://github.com/ljwharbers/lasco/blob/main/NEWS.md)).
+the latest release (here 0.2.1; see [NEWS](https://github.com/ljwharbers/lasco/blob/main/NEWS.md)).
 
 Conda (from a checkout):
 
