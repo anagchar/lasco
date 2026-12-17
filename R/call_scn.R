@@ -1179,6 +1179,14 @@ relabel_legacy = function(x) {
   x
 }
 
+# readRDS() leaves data.tables without their self-reference (a first `:=` would copy them with a warning): restore it
+restore_selfref = function(x) {
+  if (is.data.table(x)) return(setalloccol(x))
+  if (!is.list(x) || is.data.frame(x)) return(x)
+  for (i in seq_along(x)) if (is.list(x[[i]])) x[[i]] = restore_selfref(x[[i]])
+  x
+}
+
 #' Read a caller result written by [write_lasco()]
 #'
 #' A `result.rds` written by scphasedcn <= 0.1.1 (the earlier name of the package) reads back as a `lasco` object.
@@ -1190,7 +1198,7 @@ read_lasco = function(out) {
   if (!file.exists(p)) stop("read_lasco: no result.rds in ", out)
   x = relabel_legacy(readRDS(p))
   if (!inherits(x, "lasco")) stop("read_lasco: ", p, " is not a lasco object")
-  x
+  restore_selfref(x)
 }
 
 #' Headline numbers of a caller result

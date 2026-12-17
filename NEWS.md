@@ -60,6 +60,10 @@
   * The outputs vignette now says what `pooled_calls.tsv` is: at the default threshold up to about 1 pool row in
     1,000 is called under the null, so a sample with about two million pool rows has about two thousand pooled calls
     without any shared event. Pooled rows carry no `p` or `q`.
+* **`read_lasco()` restores the data.tables it reads.** `readRDS()` leaves data.tables without their internal
+  self-reference, so the tables of a read result were not `identical()` to the written ones and a `:=` on one inside
+  a function added the column to a copy only. `read_lasco()` now restores the self-reference of every data.table in
+  the result, nested ones included; the files `write_lasco()` writes are unchanged.
 
 # lasco 0.2.0
 
