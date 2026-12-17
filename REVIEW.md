@@ -9,16 +9,23 @@ pass or fail.
 
 - CI (`.github/workflows/check.yaml`, summed up by `ci-ok`): `consistency`
   (`tools/check_versions.sh`, the two copies of the centromere table, `tools/check_env.sh`),
-  `lint` (ruff), and, when their inputs change, `python` (pytest), `extraction-io` (the R
-  readers on real extractor output), `r-cmd-check` and `pkgdown-check`. A job skipped by the
-  paths filter counts as passed: check that a change is covered by a job that actually runs
-  (for example, a change to the extractor's output that no R test reads).
+  `lint` (ruff), and, when their inputs change, `python` (pytest, with a coverage floor),
+  `integration` (the R readers on real extractor output, and `tools/smoke_test.sh`),
+  `r-cmd-check`, `r-tests` and `pkgdown-check`. A job skipped by the paths filter counts as
+  passed: check that a change is covered by a job that actually runs (for example, a change
+  to the extractor's output that no R test reads).
+- On pull requests `r-cmd-check` runs without tests, and `r-tests` runs only the R test files
+  that `tools/select_tests.R` selects from the coverage map `tests/test-map.tsv` (the test
+  files that execute each changed function). So a new or changed R function must be
+  exercised by a test file, and a new test belongs in the topical file of the code it tests.
+  Flag a PR that adds a function no test calls, or that moves tests between files or splits
+  an `R/` file without rebuilding the map (`Rscript tools/build_test_map.R`).
 - `container.yaml` builds the image and runs `tools/smoke_test.sh` in it when `containers/`,
   `environment.yml`, `DESCRIPTION`, `python/pyproject.toml`, `inst/scripts/` or the smoke
   test change.
 - The tests of the command-line scripts (`inst/scripts/call_scn.R`, `plot_cells.R`) run only
-  under `R CMD check` or with `LASCO_TEST_CLI=true`; a new script test needs the same
-  `skip_if_not()` guard.
+  on the installed package: under `R CMD check`, in `r-tests`, or with `LASCO_TEST_CLI=true`;
+  a new script test needs the same `skip_if_not()` guard.
 - Every fix comes with a test that fails before it. Flag new behaviour without a test, and
   tests that only assert "no error" where a call, a state, a clone or a written value could be
   checked. Tests use small simulated inputs (`R/simulate.R`, `tests/testthat/helper-*.R`,

@@ -258,3 +258,17 @@ test_that("ll_depth_shift(one_sided = TRUE): the default up to the shift, contin
   expect_equal(one[6], 0)
   expect_equal(ll_depth_shift(z, 0, tp, one_sided = TRUE), ll_depth_shift(z, 0, tp))   # no shift: no change
 })
+
+test_that("region_classes: the caller's classes in their reporting order; the validators accept them and nothing else", {
+  rc = region_classes()
+  expect_identical(rc, c("arm", "chrom", "5Mb", "10Mb", "20Mb", "50Mb", "event", "segment"))
+  # the tile classes are those of caller_defaults()$tile_sizes
+  expect_setequal(setdiff(rc, c("arm", "chrom", "event", "segment")), names(caller_defaults()$tile_sizes))
+  r = copy(core_regions)
+  expect_true(all(r$class %in% rc))
+  r[1, class := "2Mb"]
+  expect_error(check_regions(r), "check_regions: `class` has value\\(s\\) 2Mb; allowed: arm\\|chrom\\|5Mb")
+  f = copy(core_feat)[1:5]
+  f[1, class := "1Mb"]
+  expect_error(check_features(f), "`class` has value\\(s\\) 1Mb")
+})

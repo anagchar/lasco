@@ -1,8 +1,17 @@
 name: check
 
-# Pull requests run the jobs whose inputs changed (paths filter in `changes`): R CMD check on Ubuntu (R release),
-# pytest on Python 3.10 and 3.12. Pushes to main add R CMD check on macOS. The weekly scheduled run and manual runs run
-# every job on the wide matrix: R CMD check on Ubuntu (R release and oldrel-1) and macOS, pytest on Python 3.10-3.13.
+# Pull requests run the jobs whose inputs changed (paths filter in `changes`):
+#   - R CMD check on Ubuntu (R release) without the tests, and `r-tests`: the R test files that exercise the R functions
+#     the pull request changes (tools/select_tests.R, from the coverage map tests/test-map.tsv; changes to helpers,
+#     DESCRIPTION, NAMESPACE, the map or this file run every test file);
+#   - pytest on Python 3.10 and 3.12 (with line coverage on 3.12);
+#   - `integration`: real extractor output read by the R package, and tools/smoke_test.sh (BAM -> extractor -> caller
+#     command line).
+# Pushes to main run R CMD check with every test on Ubuntu and macOS. The weekly scheduled run and manual runs run every
+# job on the wide matrix (R CMD check on Ubuntu R release and oldrel-1 and macOS, pytest on Python 3.10-3.13) and
+# rebuild the coverage map (`test-map`), opening a pull request when it changed. Tests run with NOT_CRAN=true, so
+# skip_on_cran() tests run too (setup-r sets it), and with LASCO_TEST_CLI=true where the package is installed (the
+# inst/scripts tests).
 # A skipped job passes; `ci-ok` sums up all jobs and is the one status check to require for merging.
 on:
   push:
@@ -76,6 +85,9 @@ jobs:
               - 'NAMESPACE'
               - 'NEWS.md'
               - '.Rbuildignore'
+              - 'tools/select_tests.R'
+              - 'tools/build_test_map.R'
+              - 'tools/tests/**'
               - '.github/workflows/check.yaml'
             python:
               - 'python/**'
@@ -83,6 +95,7 @@ jobs:
             io:
               - 'tools/tiny_extraction.py'
               - 'tools/check_extraction_io.R'
+              - 'tools/smoke_test.sh'
             site:
               - '_pkgdown.yml'
               - 'man/**'
@@ -111,7 +124,17 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install "./python[test]"
-      - run: python -m pytest -q python/tests
+      - name: pytest (with line coverage of the installed package on 3.12)
+        run: |
+          if [ "${{ matrix.python }}" = "3.12" ]; then
+            python -m pytest -q python/tests --cov=lasco --cov-report=term-missing:skip-covered \
+              --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY" --cov-fail-under="$PY_COV_MIN"
+          else
+            python -m pytest -q python/tests
+          fi
+        env:
+          # floor of the line coverage of python/src/lasco: raise it when tests are added, never lower it to pass
+          PY_COV_MIN: "95"
       - run: lasco --help && lasco run --help
       - name: build sdist + wheel and check their metadata
         if: matrix.python == '3.12'
@@ -120,8 +143,10 @@ jobs:
           python -m build --outdir "$RUNNER_TEMP/dist" python
           twine check "$RUNNER_TEMP"/dist/*
 
-  extraction-io:
-    # the R readers on real extractor output: the Python test suite's synthetic sample, read by the installed R package
+  integration:
+    # the two packages together: the R readers on real extractor output (the Python test suite's synthetic sample, read
+    # by the installed R package), then tools/smoke_test.sh end to end (a tiny BAM through `lasco run`, simulated data
+    # through inst/scripts/call_scn.R)
     needs: changes
     if: >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || needs.changes.outputs.r == 'true' ||
@@ -137,8 +162,8 @@ jobs:
       - run: pip install "./python[test]"
       - name: tiny extraction directory (python/tests/conftest.py, fixture extracted)
         run: python tools/tiny_extraction.py "$RUNNER_TEMP/extract"
-      - name: tabix (read_votes reads the fragment table through it; the check compares it with the R fallback)
-        run: sudo apt-get update && sudo apt-get install -y tabix
+      - name: tabix (read_votes reads the fragment table through it; the check compares it with the R fallback), samtools
+        run: sudo apt-get update && sudo apt-get install -y tabix samtools
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
@@ -148,6 +173,8 @@ jobs:
           extra-packages: local::.
       - name: read it with the R package
         run: Rscript tools/check_extraction_io.R "$RUNNER_TEMP/extract"
+      - name: smoke test (extractor and caller command lines end to end)
+        run: bash tools/smoke_test.sh "$RUNNER_TEMP/smoke"
 
   r-cmd-check:
     needs: changes
@@ -194,8 +221,66 @@ jobs:
           needs: check
       - uses: r-lib/actions/check-r-package@v2
         with:
-          args: 'c("--no-manual", "--as-cran")'
+          # pull requests check without the tests: `r-tests` runs the ones the change selects
+          args: >-
+            ${{ github.event_name == 'pull_request' && 'c("--no-manual", "--as-cran", "--no-tests")' ||
+            'c("--no-manual", "--as-cran")' }}
           error-on: '"warning"'
+
+  r-tests:
+    # pull requests only: the R test files that exercise what the pull request changes (tools/select_tests.R). The
+    # package is installed, so the inst/scripts tests (LASCO_TEST_CLI) run too.
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.r == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+      LASCO_TEST_CLI: true
+      # parallel workers and threads as in r-cmd-check (Ubuntu)
+      TESTTHAT_PARALLEL: TRUE
+      TESTTHAT_CPUS: 3
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      R_DATATABLE_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the selector diffs against the merge base with the base branch
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: select the test files
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          sel=$(Rscript tools/select_tests.R "$BASE_SHA" --summary "$RUNNER_TEMP/selection.md")
+          cat "$RUNNER_TEMP/selection.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "selection: $sel"
+          echo "filter=$sel" >> "$GITHUB_OUTPUT"
+      - name: tabix (fast fragment reads, used by the tests)
+        if: steps.select.outputs.filter != 'NONE'
+        run: sudo apt-get update && sudo apt-get install -y tabix
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        if: steps.select.outputs.filter != 'NONE'
+        with:
+          extra-packages: local::.
+      - name: the selector's own tests
+        if: steps.select.outputs.filter != 'NONE'
+        run: Rscript -e 'testthat::test_dir("tools/tests", stop_on_failure = TRUE)'
+      - name: run the selected test files on the installed package
+        if: steps.select.outputs.filter != 'NONE'
+        env:
+          FILTER: ${{ steps.select.outputs.filter }}
+        run: |
+          # testthat takes the number of workers from getOption("Ncpus") before TESTTHAT_CPUS, and the runner's R
+          # profile sets Ncpus = 1 (R CMD check does not read that profile)
+          Rscript -e '
+            options(Ncpus = as.integer(Sys.getenv("TESTTHAT_CPUS")))
+            f = Sys.getenv("FILTER"); if (f == "ALL") f = NULL
+            testthat::test_dir("tests/testthat", package = "lasco", load_package = "installed", filter = f,
+                               reporter = "check", stop_on_failure = TRUE)'
 
   pkgdown-check:
     # the site configuration (reference index, articles, URLs) before merging; the site itself is built after merge
@@ -219,10 +304,98 @@ jobs:
       - run: pkgdown::check_pkgdown()
         shell: Rscript {0}
 
+  test-map-shard:
+    # weekly and manual runs: covr over each R test file (tools/build_test_map.R), in shards balanced on measured run
+    # times (about 85 min serially); the last shard takes every test file the others do not name, new ones included
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - call-scn
+          - clones,loh-label,normalise,bins
+          - phase-span,window-gain,window-allelic,pool-window,event-fdr,caller-core,allelic
+          - multi-seed,robust-cli-io,plot-cells,features,nested-labels,robust-tumour,simulate,medicc2,utils
+          - rest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      SHARDS: >-
+        call-scn clones loh-label normalise bins phase-span window-gain window-allelic pool-window event-fdr caller-core
+        allelic multi-seed robust-cli-io plot-cells features nested-labels robust-tumour simulate medicc2 utils
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: tabix (fast fragment reads, used by the tests)
+        run: sudo apt-get update && sudo apt-get install -y tabix
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::covr, local::.
+      - name: coverage of the shard's test files
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if [ "$SHARD" = rest ]; then
+            files=$(Rscript tools/build_test_map.R --list | grep -vxF -f <(tr ' ' '\n' <<< "$SHARDS" | grep -v '^$') | paste -sd, -)
+          else
+            files=$SHARD
+          fi
+          echo "test files: $files"
+          Rscript tools/build_test_map.R --files "$files" --out-dir "$RUNNER_TEMP/map"
+      - id: name
+        run: echo "name=map-$(echo '${{ matrix.shard }}' | cut -d, -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: ${{ runner.temp }}/map
+          if-no-files-found: error
+
+  test-map:
+    # merges the shards into tests/test-map.tsv and tests/coverage-summary.tsv; when they changed, opens (or updates) a
+    # pull request with them. A pull request opened with GITHUB_TOKEN starts no workflow: close and reopen it (or push
+    # to it) to run CI. Needs "Allow GitHub Actions to create and approve pull requests" in the repository settings.
+    needs: test-map-shard
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: map-*
+          path: ${{ runner.temp }}/map
+          merge-multiple: true
+      - name: merge the shards
+        run: |
+          Rscript tools/build_test_map.R --merge "$RUNNER_TEMP/map"
+          { echo "### R line coverage per file"; echo; echo '```'; cat tests/coverage-summary.tsv; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          git diff --stat -- tests/test-map.tsv tests/coverage-summary.tsv
+      - uses: peter-evans/create-pull-request@v7
+        if: github.ref == 'refs/heads/main'
+        with:
+          branch: auto/test-map
+          add-paths: |
+            tests/test-map.tsv
+            tests/coverage-summary.tsv
+          commit-message: "tests: rebuild the coverage test map"
+          title: "Rebuild the coverage test map"
+          body: |
+            The weekly `test-map` job rebuilt `tests/test-map.tsv` (which R test files run each function; read by
+            `tools/select_tests.R`) and `tests/coverage-summary.tsv` (line coverage per R file) from covr.
+            This pull request was opened with GITHUB_TOKEN, so no CI ran on it: close and reopen it to run CI.
+          delete-branch: true
+
   ci-ok:
     # one status check for branch protection: fails when a job failed or was cancelled; skipped jobs count as passed
     if: always()
-    needs: [consistency, lint, changes, python, extraction-io, r-cmd-check, pkgdown-check]
+    needs: [consistency, lint, changes, python, integration, r-cmd-check, r-tests, pkgdown-check, test-map-shard, test-map]
     runs-on: ubuntu-latest
     steps:
       - name: all jobs passed or were skipped
