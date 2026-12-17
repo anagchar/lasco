@@ -45,6 +45,16 @@ test_that("cli_events: the sample's events as regions named by event; open ends 
   expect_equal(ev2$end, c(64444167, 181538259))
 })
 
+test_that("cli_events: scientific coordinates read as the number; a malformed event region stops naming it", {
+  expect_equal(cli_events(list(name = "s1", events = list(g20 = "chr20:28e6-", d1 = "chr1:1,000-2e3")))[, .(start, end)],
+               data.table(start = c(28e6, 1000), end = c(NA, 2000)))
+  expect_error(cli_events(list(name = "s1", events = list(g20 = "chr20:28Mb-"))), "cannot read region 'chr20:28Mb-'", fixed = TRUE)
+  # --events strings of call_scn.R: parse_event_arg() splits them, parse_region() checks them (the script fails on it)
+  ev = parse_event_arg("g=chr20:28e6-;chr1:5Mb-")
+  expect_identical(unname(ev), c("chr20:28e6-", "chr1:5Mb-"))
+  expect_error(parse_region(ev), "cannot read region 'chr1:5Mb-'", fixed = TRUE)
+})
+
 test_that("arm_regions: one region per p / q arm from annotated bins; centromeric and unannotated bins left out", {
   cen = data.table(chr = c("chr1", "chr2"), start = 1, cen.left.base = c(4e5, 2e5), cen.right.base = c(6e5, 3e5), end = c(1e6, 5e5))
   b = annotate_arms(make_bins(c(chr1 = 1e6, chr2 = 5e5, chr3 = 3e5), 1e5), cen, pad = 0)

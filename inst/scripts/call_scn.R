@@ -135,6 +135,7 @@ sex = if (nzchar(a$sex)) a$sex else s$sex
 if (!is.null(sex)) sex = tryCatch(lasco:::check_sex(sex, "--sex"), error = function(e) fail(conditionMessage(e)))
 # events: name=region or a bare region (named after the region, e.g. chr7 -> event|chr7); 0-based half-open coordinates
 events = if (nzchar(a$events)) lasco:::parse_event_arg(a$events) else if (!is.null(s$events)) unlist(s$events) else NULL
+if (!is.null(events)) invisible(tryCatch(parse_region(events), error = function(e) fail(conditionMessage(e))))
 cen = if (nzchar(a$centromeres)) a$centromeres else cfg$reference$centromeres
 if (!is.null(cen) && !file.exists(cen)) fail("centromere table not found: ", cen)
 if (nzchar(a$caller_config) && !file.exists(a$caller_config)) fail("caller config not found: ", a$caller_config)

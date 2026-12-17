@@ -15,5 +15,8 @@ parse_region(x, chrom_sizes = NULL)
 data.table with columns region, chrom, start, end (0-based half-open; NA end = chromosome end)
 }
 \description{
-Parse a region string "chr20:28000000-" or "chr5" into a data.table
+A coordinate is a whole non-negative number: plain digits, digits with thousands commas (\verb{1,000,000}) or
+scientific notation (\code{28e6}, \code{1.22e+08}); blanks around it are ignored. \code{chrom:start} without a dash is open-ended
+like \verb{chrom:start-}. Anything else (an empty chromosome or start, a negative, fractional or unreadable coordinate,
+an \code{NA} or empty string, a start not below the end) stops with an error that names the region string.
 }
