@@ -1179,7 +1179,7 @@ relabel_legacy = function(x) {
   x
 }
 
-# readRDS() leaves data.tables without their self-reference (a first `:=` would copy them with a warning): restore it
+# readRDS() leaves data.tables without their self-reference, so `:=` inside a function would act on a copy: restore it
 restore_selfref = function(x) {
   if (is.data.table(x)) return(setalloccol(x))
   if (!is.list(x) || is.data.frame(x)) return(x)
