@@ -4,8 +4,9 @@
 \name{lasco-package}
 \alias{lasco}
 \alias{lasco-package}
-\title{LASCO: single-cell copy-number calling from long-read single-cell DNA data}
+\title{LASCO: Long-read Allele-specific Single-cell Copy number}
 \description{
+Single-cell copy-number calling from long-read single-cell DNA data.
 The caller \code{\link[=call_scn]{call_scn()}} runs on an extraction directory written by the
 companion Python extractor (\verb{lasco run}): per-cell region features
 (\code{\link[=cell_features]{cell_features()}}), then a normal-tissue mode (\code{\link[=caller_normal]{caller_normal()}}) or a
