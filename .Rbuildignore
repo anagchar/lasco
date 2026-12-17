@@ -19,3 +19,5 @@
 ^Meta$
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^tests/test-map\.tsv$
+^tests/coverage-summary\.tsv$

@@ -164,3 +164,31 @@ test_that("normalise_extra_bins adds bins with the reference of the existing nor
   }
   expect_error(normalise_extra_bins(scn, normalise_depth(scn, "model", use = use0), y), "loo / celltype")
 })
+
+test_that("chromatin_embedding: cells x n_pc centred scores that separate fine-scale chromatin patterns, not broad depth changes", {
+  # 400 bins on two chromosomes, 40 cells: group A is raised on every 4th bin, group B on the bins next to them (a
+  # pattern far finer than the running median), and half of each group carries a broad gain of chr2 (removed by
+  # the high-pass filter)
+  set.seed(11)
+  bins = make_bins(c(chr1 = 2e7, chr2 = 2e7), 1e5)
+  grp = rep(c("A", "B"), each = 20)
+  gain = rep(rep(c(FALSE, TRUE), each = 10), 2)
+  mu = matrix(40, nrow(bins), 40)
+  k = seq_len(nrow(bins))
+  mu[k %% 4 == 0, grp == "A"] = 60
+  mu[k %% 4 == 1, grp == "B"] = 60
+  mu[bins$chrom == "chr2", gain] = mu[bins$chrom == "chr2", gain] * 1.5
+  X = matrix(rpois(length(mu), mu), nrow(mu))
+  e = chromatin_embedding(X, colSums(X), bins, n_pc = 5)
+  expect_true(is.matrix(e))
+  expect_identical(dim(e), c(40L, 5L))
+  expect_true(all(is.finite(e)))
+  expect_equal(unname(colMeans(e)), rep(0, 5), tolerance = 1e-8)
+  expect_true(all(diff(apply(e, 2, sd)) <= 1e-8))                       # ordered singular values
+  # PC1 splits the chromatin groups perfectly (whatever its sign); the broad gain does not
+  expect_true(abs(mean(e[grp == "A", 1] > 0) - mean(e[grp == "B", 1] > 0)) == 1)
+  expect_lt(abs(stats::cor(e[, 1], as.numeric(gain))), 0.3)
+  # fewer cells than PCs: n_pc is capped at ncol - 1
+  e4 = suppressWarnings(chromatin_embedding(X[, 1:4], colSums(X[, 1:4]), bins, n_pc = 20))
+  expect_identical(dim(e4), c(4L, 3L))
+})

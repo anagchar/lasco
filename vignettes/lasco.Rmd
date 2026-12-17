@@ -162,8 +162,9 @@ call_scn.R --help
 ```
 
 Both routes write the same files, which read back with `read_lasco()`. `plot_cells.R` also works on a run written
-from R: it takes the extraction directory and the sex from the `dir:` and `sex:` lines of the run's `NOTES.md`, which
-`call_scn()` records and `write_lasco()` writes. So you can switch from the command line to R at any step.
+from R: it takes the extraction directory, the sex and the centromere table from the `dir:`, `sex:` and `centromeres:`
+lines of the run's `NOTES.md`, which `call_scn()` records and `write_lasco()` writes (a centromere table given in R
+as a table, not a path, is passed with `--centromeres`). So you can switch from the command line to R at any step.
 
 ## Parameters
 

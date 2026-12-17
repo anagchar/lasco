@@ -1890,3 +1890,29 @@ test_that("cell_state_scores: clones scored on their own regions (a vote table p
   expect_identical(both[, .(cell, region, nA_o, n_o, s_allele, s_depth, score)], one[, .(cell, region, nA_o, n_o, s_allele, s_depth, score)])
 })
 
+
+test_that("clone_allelic_distance: arm length x (|f_k - f_l| - floor) summed over arms; thin arms and single clones give 0", {
+  arms = data.table(region = c("chr1p", "chr1q", "chr2p"), start = c(0, 4e6, 0), end = c(4e6, 1e7, 5e6))
+  # K1 (c1, c2): chr1p all-A (f 1); K2 (c3, c4): balanced everywhere; K3 (c5): chr1p f 0.75, chr2p f 0.6
+  oc = data.table(cell = rep(paste0("c", 1:5), each = 3), region = rep(arms$region, 5),
+                  nA = c(500, 250, 300, 500, 250, 300, 250, 250, 150, 250, 250, 150, 750, 500, 600),
+                  nB = c(0, 250, 300, 0, 250, 300, 250, 250, 150, 250, 250, 150, 250, 500, 400))
+  mem = data.table(cell = paste0("c", 1:5), clone = c("K1", "K1", "K2", "K2", "K3"))
+  D = clone_allelic_distance(oc, mem, arms)
+  expect_identical(dimnames(D), list(c("K1", "K2", "K3"), c("K1", "K2", "K3")))
+  expect_equal(D, t(D))
+  expect_equal(unname(diag(D)), c(0, 0, 0))
+  expect_equal(D["K1", "K2"], 4e6 * (0.5 - 0.03))
+  expect_equal(D["K2", "K3"], 4e6 * (0.25 - 0.03) + 5e6 * (0.1 - 0.03))
+  expect_equal(D["K1", "K3"], 4e6 * (0.25 - 0.03) + 5e6 * (0.1 - 0.03))
+  # differences under the floor count nothing
+  expect_equal(clone_allelic_distance(oc, mem, arms, floor = 0.11)["K2", "K3"], 4e6 * (0.25 - 0.11))
+  # an arm with fewer pooled molecules than min_mol in a clone is left out of that clone's pairs
+  D2 = clone_allelic_distance(oc, mem, arms, min_mol = 1100)   # K1 / K2 chr1p hold 1000, K3 chr2p 1000
+  expect_equal(D2["K1", "K2"], 0)
+  expect_equal(D2["K2", "K3"], 0)
+  # members without votes and arms outside `arms` do not matter; one clone gives a 1 x 1 zero matrix
+  oc2 = rbind(oc, data.table(cell = "c1", region = "chr9p", nA = 1000, nB = 0))
+  expect_equal(clone_allelic_distance(oc2, rbind(mem, data.table(cell = "c9", clone = "K2")), arms), D)
+  expect_equal(clone_allelic_distance(oc, mem[clone == "K1"], arms), matrix(0, 1, 1, dimnames = list("K1", "K1")))
+})

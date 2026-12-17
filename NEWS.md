@@ -2,7 +2,22 @@
 
 * Documentation: the name is spelled out as LASCO, **L**ong-read **A**llele-specific **S**ingle-cell **CO**py
   number, in the README, the package help page, `DESCRIPTION`, the getting-started vignette and the extractor README.
-
+* `plot_cells.R --centromeres <tsv>`: the centromere table of the recomputed feature step. Without it the script
+  recomputed the features with the hg38 arms whatever table the run used. `call_scn()` now records a
+  `centromeres: <path>` run note (the absolute path; `centromeres: table` for a table given in R) when its feature
+  step is given a table, and `plot_cells.R` uses that line by default, as it does for `dir:` and `sex:`; a recorded
+  path that is gone, or a table given in R, stops with a request for `--centromeres`. Runs without the line (the hg38
+  default, and runs written before this change) use hg38 as before. A run made on precomputed features records no
+  table: give `--centromeres` when the features were built on another table. Calls are unchanged.
+* `caller_params(file)` and `call_scn.R --caller-config` stop when the given caller config does not exist; before,
+  a mistyped path ran with the package defaults without a word. `file = NULL` still means the package's `caller.yaml`;
+  anything else must be one existing file, so `file = ""` now stops too (it used to return `caller_defaults()`,
+  without the `normal:` / `tumour:` blocks of `caller.yaml`).
+* `arm_regions()` writes the coordinates of its `region` strings without scientific notation (`chr1:0-122000000`, not
+  `chr1:0-1.22e+08`), so they parse back with the region parser.
+* `plot_cells.R`: a `--tracks` or `--features` file that is not an `.rds` (or a `--features` object that is not an
+  `scn_features`) stops with the reason and the usage line instead of a raw R error.
+* `call_scn.R` no longer prints a stray `[1] ".../bins_100kb.h5ad"` line at the start of a run.
 * **Several libraries of one sample: `lasco combine`** (new extractor command; the caller is unchanged). A sample
   sequenced as several libraries (replicates, or a tumour and its matched normal called together in tumour mode) is
   extracted one library at a time; `lasco combine <dir> <dir> ... --labels R1,R2,N --out <dir>` joins the extraction

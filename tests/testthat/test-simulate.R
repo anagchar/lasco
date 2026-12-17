@@ -87,3 +87,69 @@ test_that("simulate_scn: a genome expression that draws random numbers leaves th
   expect_identical(s$scn$counts, p$scn$counts)
   expect_identical(s$fragments, p$fragments)
 })
+
+test_that("sim_events_tumour: the default clonal events of simulate_scn (8q-like 3:1 amplicon, trisomy 21, monosomy 22)", {
+  ev = sim_events_tumour()
+  expect_s3_class(ev, "data.table")
+  expect_identical(names(ev), c("chrom", "start", "end", "cnA", "cnB", "type"))
+  expect_identical(ev$chrom, c("chr8", "chr21", "chr22"))
+  expect_equal(ev$start, c(15e6, 0, 0))
+  expect_true(all(is.na(ev$end)))                                       # to the chromosome end
+  expect_identical(ev$cnA, c(3L, 2L, 1L))
+  expect_identical(ev$cnB, c(1L, 1L, 0L))
+  expect_identical(unique(ev$type), "tumour")
+  expect_equal(eval(formals(simulate_scn)$events), ev)
+  # carried by the tumour cells of a default simulation: higher depth on chr8 distal, lower on chr22
+  s = simulate_scn(n_cells = 40, multiplet_rate = 0, seed = 2)
+  tum = s$scn$cells$cell_type == "tumour"
+  X = as.matrix(s$scn$counts); X = sweep(X, 2, colSums(X), "/")
+  b = s$scn$bins
+  rel = function(rows) mean(colSums(X[rows, tum, drop = FALSE])) / mean(colSums(X[rows, !tum, drop = FALSE]))
+  expect_gt(rel(b$chrom == "chr8" & b$start >= 15e6), 1.3)
+  expect_lt(rel(b$chrom == "chr22"), 0.75)
+})
+
+test_that("build_layers_from_fragments: counts, spans, length classes, haplotype layers and histograms by start bin and cell", {
+  bins = make_bins(c(chr1 = 3e5, chr2 = 2e5), 1e5)
+  fr = data.table(chrom = c("chr1", "chr1", "chr1", "chr2", "chr3"), start = c(10, 150000, 299990, 5, 1),
+                  end = c(110, 151500, 300500, 20005, 100), cell = c(1L, 1L, 2L, 2L, 1L),
+                  hap = c("A", "B", "N", "U", "A"), mapq = c(60L, 0L, 45L, 10L, 60L))
+  L = build_layers_from_fragments(fr, bins, n_cells = 3)
+  expect_named(L, c("counts", "layers", "obsm"))
+  expect_setequal(names(L$layers), c("span", "frag_short", "frag_long", "hapA", "hapB", "hap_ambig"))
+  dense3 = function(m) { m = as.matrix(m); dimnames(m) = NULL; m }
+  cnt = matrix(0, 5, 3); cnt[1, 1] = cnt[2, 1] = cnt[3, 2] = cnt[4, 2] = 1   # chr3 (no bins) dropped; a fragment counts in its start bin
+  expect_identical(dim(L$counts), c(5L, 3L))
+  expect_equal(dense3(L$counts), cnt)
+  sp = matrix(0, 5, 3); sp[1, 1] = 100; sp[2, 1] = 1500; sp[3, 2] = 510; sp[4, 2] = 20000
+  expect_equal(dense3(L$layers$span), sp)
+  one = function(i, j) { m = matrix(0, 5, 3); m[cbind(i, j)] = 1; m }
+  expect_equal(dense3(L$layers$frag_short), one(1, 1))               # < 300 bp
+  expect_equal(dense3(L$layers$frag_long), one(c(2, 4), c(1, 2)))    # >= 1000 bp
+  expect_equal(dense3(L$layers$hapA), one(1, 1))
+  expect_equal(dense3(L$layers$hapB), one(2, 1))
+  expect_equal(dense3(L$layers$hap_ambig), one(3, 2))
+  expect_identical(colnames(L$obsm$fraglen_hist), c("lt200", "200_300", "300_500", "500_750", "750_1000", "1k_2k", "2k_5k", "5k_10k", "ge10k"))
+  expect_equal(unname(L$obsm$fraglen_hist[1, ]), c(1, 0, 0, 0, 0, 1, 0, 0, 0))
+  expect_equal(unname(L$obsm$fraglen_hist[2, ]), c(0, 0, 0, 1, 0, 0, 0, 0, 1))
+  expect_equal(unname(L$obsm$mapq_hist), rbind(c(1, 0, 0, 1), c(0, 1, 1, 0), c(0, 0, 0, 0)))
+  expect_identical(colnames(L$obsm$mapq_hist), c("mapq0", "mapq1_29", "mapq30_59", "mapq60"))
+  # integer haplotype codes as labels; no mapq column = MAPQ 60; a given `bin` column is used as it is
+  L2 = build_layers_from_fragments(copy(fr)[, hap := hap_code(hap)][, mapq := NULL], bins, n_cells = 3)
+  expect_equal(dense3(L2$layers$hapA), dense3(L$layers$hapA))
+  expect_equal(dense3(L2$layers$hap_ambig), dense3(L$layers$hap_ambig))
+  expect_equal(unname(L2$obsm$mapq_hist[, "mapq60"]), c(2, 2, 0))
+  L3 = build_layers_from_fragments(copy(fr)[, bin := c(5L, 5L, 5L, 5L, NA)], bins, n_cells = 3)
+  expect_equal(unname(colSums(as.matrix(L3$counts))), c(2, 2, 0))
+  expect_equal(sum(L3$counts[1:4, ]), 0)
+  # no fragments: empty layers of the right shape
+  L0 = build_layers_from_fragments(fr[0], bins, n_cells = 2)
+  expect_identical(dim(L0$counts), c(5L, 2L))
+  expect_equal(sum(L0$counts), 0)
+  expect_equal(sum(L0$obsm$fraglen_hist), 0)
+  # the simulator's layers are these: counts and haplotype layers of a simulation from its fragments
+  s = sim_small
+  b2 = build_layers_from_fragments(s$fragments, s$scn$bins, n_cells = nrow(s$scn$cells))
+  expect_equal(dense3(b2$counts), dense3(s$scn$counts))
+  expect_equal(dense3(b2$layers$hapA), dense3(s$scn$layers$hapA))
+})

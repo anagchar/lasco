@@ -17,3 +17,5 @@ dist/
 *.bam
 *.bai
 *.rds
+.coverage
+.coverage.*
