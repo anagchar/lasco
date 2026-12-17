@@ -66,7 +66,7 @@
 * **`read_lasco()` restores the data.tables it reads.** `readRDS()` leaves data.tables without their internal
   self-reference, so the tables of a read result were not `identical()` to the written ones and a `:=` on one inside
   a function added the column to a copy only. `read_lasco()` now restores the self-reference of every data.table in
-  the result, nested ones included; the files `write_lasco()` writes are unchanged.
+  the result, nested ones and those kept as attributes included; the files `write_lasco()` writes are unchanged.
 
 # lasco 0.2.0
 

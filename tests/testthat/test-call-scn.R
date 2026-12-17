@@ -266,6 +266,26 @@ test_that("write_lasco writes every file, read_lasco round-trips, lasco_summary 
   expect_false(file.exists(file.path(out, "null_selection_check.tsv")))
 })
 
+test_that("read_lasco: data.tables kept as attributes are restored too", {
+  inner = data.table(z = 1:2)
+  obj = structure(list(null_check = data.table(y = 1:3), notes = structure(list(n = 1), tab = data.table(w = 1))),
+                  class = "lasco")
+  setattr(obj$null_check, "halves", inner)
+  out = file.path(tempdir(), "callscn_out_selfref_attr")
+  dir.create(out, showWarnings = FALSE)
+  saveRDS(obj, file.path(out, "result.rds"))
+  back = read_lasco(out)
+  expect_s3_class(back, "lasco")
+  expect_identical(names(back), names(obj))
+  add_col = function(d) d[, tmp_selfref := 1L]
+  for (d in list(back$null_check, attr(back$null_check, "halves"), attr(back$notes, "tab"))) {
+    expect_gt(truelength(d), 0)
+    add_col(d)
+    expect_true("tmp_selfref" %in% names(d))
+  }
+  expect_true(identical(attr(read_lasco(out)$null_check, "halves"), inner))
+})
+
 test_that("read_lasco: the data.tables read back are identical to the written ones and take := by reference", {
   res = norm_result()
   out = file.path(tempdir(), "callscn_out_selfref")
