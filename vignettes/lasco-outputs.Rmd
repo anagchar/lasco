@@ -204,8 +204,8 @@ the combined score; with the window gain rule `n_window_gain` (null rows passing
 
 `assignments.tsv`, per cell: the likelihood-best `clone`, its `posterior` (with `same_post: "group"`, the default,
 summed over the clones of its trunk whose states differ on less than `same_dist`; its own: `post_clone`), the
-log-likelihood margin to the second clone (`ll_margin`), whether the cell looks like a doublet of two clones
-(`doublet_like`, `pair`, `p_mix`), and `confident` (posterior >= `min_post`, 0.9 by default, and not doublet-like).
+margin between the best and the second-best single-clone log-likelihood (`ll_margin`; NA with one clone), whether
+the cell looks like a doublet of two clones (`doublet_like`, `pair`, `p_mix`), and `confident` (posterior >= `min_post`, 0.9 by default, and not doublet-like).
 
 ## cDNA support (tumour mode, opt-in)
 
