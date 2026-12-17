@@ -3,7 +3,8 @@ Type: Package
 Title: Single-Cell Copy-Number Calling from Long-Read Single-Cell DNA Data
 Version: 0.2.0.9000
 Authors@R: c(person("Luuk", "Harbers", email = "luuk.harbers@vib.be", role = c("aut", "cre")))
-Description: Calls copy-number alterations in single cells from SPLONGGET
+Description: LASCO (Long-read Allele-specific Single-cell Copy number)
+    calls copy-number alterations in single cells from SPLONGGET
     data (single-cell long-read DNA sequencing with 10x Multiome barcodes and
     Oxford Nanopore reads). Two channels are combined per cell and region:
     read depth (normalised against a cell-type-matched or model-based

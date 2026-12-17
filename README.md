@@ -1,5 +1,7 @@
 # LASCO
 
+**L**ong-read **A**llele-specific **S**ingle-cell **CO**py number.
+
 Single-cell copy-number calling for **SPLONGGET**: single-cell long-read DNA sequencing in which every read carries a
 10x Multiome cell barcode and is sequenced on Oxford Nanopore. LASCO combines read depth with read-phased alleles
 (each molecule covering a phased heterozygous SNP votes for a haplotype), per cell and region:

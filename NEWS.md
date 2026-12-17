@@ -1,5 +1,8 @@
 # lasco (development version)
 
+* Documentation: the name is spelled out as LASCO, **L**ong-read **A**llele-specific **S**ingle-cell **CO**py
+  number, in the README, the package help page, `DESCRIPTION`, the getting-started vignette and the extractor README.
+
 * **Several libraries of one sample: `lasco combine`** (new extractor command; the caller is unchanged). A sample
   sequenced as several libraries (replicates, or a tumour and its matched normal called together in tumour mode) is
   extracted one library at a time; `lasco combine <dir> <dir> ... --labels R1,R2,N --out <dir>` joins the extraction
