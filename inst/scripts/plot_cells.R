@@ -6,13 +6,14 @@
 # Why: one command per caller run, to look at the data behind each cell's calls.
 # Usage: Rscript plot_cells.R --run <caller output dir> [--features <rds>] [--out <dir>] [options]
 #        Without --features the feature step is recomputed (cell_features()) on the run's extraction directory
-#        (--dir, default the `dir:` line of the run's NOTES.md), cells, sex (NOTES.md) and params.yaml.
+#        (--dir, default the `dir:` line of the run's NOTES.md), cells, sex and centromere table (NOTES.md) and
+#        params.yaml.
 #        RLIB (env) puts a package library first on the library path.
 #        The script's path: system.file("scripts", "plot_cells.R", package = "lasco").
 # Inputs: the caller run (result.rds, NOTES.md, params.yaml); a features .rds or the extraction directory.
 # Outputs: <out>/<group>[_<k>].pdf, <out>/cells.tsv (cell -> file, page), optionally <out>/tracks.rds.
 
-defaults = list(run = "", tracks = "", features = "", dir = "", sex = "", out = "", cells = "", per_page = 4,
+defaults = list(run = "", tracks = "", features = "", dir = "", sex = "", centromeres = "", out = "", cells = "", per_page = 4,
                 chunk = 500, agg = 5e6, orient = "auto", cores = 8, save_tracks = FALSE, min_hap = 3)
 usage = paste(
   "Single-cell depth / BAF track plots (lasco::cell_tracks, plot_cells_pdf) of one caller run.",
@@ -23,6 +24,9 @@ usage = paste(
   "  --features <rds>     the run's scn_features .rds (default: recompute the feature step)",
   "  --dir <path>         extraction directory for the recompute (default: the `dir:` line of <run>/NOTES.md)",
   "  --sex female|male    sample sex for the recompute (default: the `sex:` line of <run>/NOTES.md)",
+  "  --centromeres <tsv>  centromere table for the recompute (default: the `centromeres:` line of <run>/NOTES.md, else",
+  "                       the hg38 table shipped with the package; a run made on precomputed features records no",
+  "                       table: give --centromeres when the features were built on another table)",
   "  --out <dir>          output directory (default <run>/cell_plots)",
   "  --cells <file|list>  cells to plot, a file (one per line) or a ';' list (default all cells of the run)",
   "  --per-page <n>       cells per page",
@@ -58,10 +62,12 @@ for (k in c("per_page", "chunk", "agg", "cores", "min_hap")) {
   if (!ok) fail(sprintf("--%s must be a %s number", gsub("_", "-", k), if (k == "min_hap") "non-negative" else "positive"))
 }
 if (!is.logical(a$save_tracks) || is.na(a$save_tracks)) fail("--save-tracks takes no value (or TRUE / FALSE)")
-for (k in c("tracks", "features", "dir", "sex", "out", "cells"))
+for (k in c("tracks", "features", "dir", "sex", "centromeres", "out", "cells"))
   if (!is.character(a[[k]])) fail(sprintf("--%s needs a value", k))
 if (nzchar(a$tracks) && !file.exists(a$tracks)) fail("--tracks file not found: ", a$tracks)
 if (nzchar(a$features) && !file.exists(a$features)) fail("--features file not found: ", a$features)
+if (nzchar(a$centromeres) && !file.exists(a$centromeres)) fail("--centromeres file not found: ", a$centromeres)
+read_rds = function(path, flag) tryCatch(readRDS(path), error = function(e) fail(sprintf("--%s is not an .rds file: %s", flag, path)))
 setDTthreads(as.integer(a$cores))
 res = tryCatch(read_lasco(a$run), error = function(e) fail(conditionMessage(e)))
 out = if (nzchar(a$out)) a$out else file.path(a$run, "cell_plots")
@@ -74,28 +80,36 @@ if (nzchar(a$tracks)) {
   feat = NULL
 } else if (nzchar(a$features)) {
   cli_log("reading features ", a$features)
-  feat = readRDS(a$features)
+  feat = read_rds(a$features, "features")
+  if (!inherits(feat, "scn_features")) fail("--features is not an scn_features .rds: ", a$features)
 } else {
   dir = if (nzchar(a$dir)) a$dir else note_val("dir")
   sex = if (nzchar(a$sex)) a$sex else note_val("sex")
   if (identical(sex, "from cells")) sex = ""   # the run took the sex from the cells table: cell_features() does too
   if (!nzchar(dir) || !dir.exists(dir)) fail("no extraction directory: give --dir (NOTES.md has none, or it is gone: ", dir, ")")
+  cen = a$centromeres
+  if (!nzchar(cen)) {
+    cen = note_val("centromeres")
+    if (identical(cen, "table")) fail("the run was given a centromere table in R (NOTES.md: `centromeres: table`): give --centromeres <tsv>")
+    if (nzchar(cen) && !file.exists(cen)) fail("the run's centromere table is gone (NOTES.md: `centromeres: ", cen, "`): give --centromeres <tsv>")
+  }
   pf = file.path(a$run, "params.yaml")
   params = lasco:::split_params(caller_params(if (file.exists(pf)) pf else NULL))$params
   ct = as.data.table(res$cells)
   cm = ct[, intersect(c("cell", "cell_type", "group", "flat", "fold", "stratum", "n_frag"), names(ct)), with = FALSE]
   method = if (res$mode == "normal") "celltype" else "model"
   if (method == "celltype" && (!"cell_type" %in% names(cm) || all(is.na(cm$cell_type)))) cm[, cell_type := "all"]
-  cli_log(sprintf("cell_features (%s depth) on %s: %d cells, sex %s", method, dir, nrow(ct), sex))
+  cli_log(sprintf("cell_features (%s depth) on %s: %d cells, sex %s, centromeres %s", method, dir, nrow(ct), sex,
+                  if (nzchar(cen)) cen else "hg38 (package)"))
   feat = cell_features(dir, cells = ct$cell, cell_meta = cm, method = method, sex = if (nzchar(sex)) sex else NULL,
-                       params = params, verbose = TRUE)
+                       centromeres = if (nzchar(cen)) cen else NULL, params = params, verbose = TRUE)
 }
 
 cells = if (nzchar(a$cells)) {
   if (file.exists(a$cells)) readLines(a$cells) else strsplit(a$cells, ";", fixed = TRUE)[[1]]
 } else NULL
 if (is.null(feat)) {
-  tr = readRDS(a$tracks)
+  tr = read_rds(a$tracks, "tracks")
   if (!inherits(tr, "cell_tracks")) fail("--tracks is not a cell_tracks .rds: ", a$tracks)
   fcells = tr$meta$cell
 } else fcells = colnames(feat$win$x)

@@ -177,7 +177,7 @@ parse_event_arg = function(x) {
 arm_regions = function(bins) {
   b = bins[!is.na(arm) & arm %in% c("p", "q")]
   r = b[, .(start = min(start), end = max(end)), by = .(chrom, arm)]
-  r[, region := paste0(chrom, ":", start, "-", end)]
+  r[, region := paste0(chrom, ":", format(start, scientific = FALSE, trim = TRUE), "-", format(end, scientific = FALSE, trim = TRUE))]
   r[, name := paste0(chrom, arm)]
   r[, .(region, chrom, start, end, name)]
 }

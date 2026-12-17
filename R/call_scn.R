@@ -34,12 +34,17 @@ utils::globalVariables(c("called", "reportable", "level", "cell", "n_calls", "n_
 #' up to the full defaults ([clone_defaults()], the defaults of [caller_normal()]); [call_scn()] passes it to the
 #' caller of its mode (its `caller_args` take precedence) and records the values used in the result's `params`,
 #' so the `params.yaml` of [write_lasco()] reads back with this function.
-#' @param file YAML file (NULL = the package's `caller.yaml`; a missing file gives the defaults)
+#' @param file YAML file (NULL = the package's `caller.yaml`; a file that is given and does not exist is an error)
 #' @param overrides named list of values that replace the file's / default values
 #' @return named list (the keys of [caller_defaults()], plus `tumour` / `normal` when the file has those blocks)
 #' @export
 caller_params = function(file = NULL, overrides = list()) {
   p = caller_defaults()
+  if (!is.null(file)) {
+    if (!is.character(file) || length(file) != 1 || is.na(file))
+      stop("caller_params: `file` must be one path (or NULL for the package's caller.yaml)", call. = FALSE)
+    if (!file.exists(file)) stop("caller_params: caller config not found: \"", file, "\"", call. = FALSE)
+  }
   if (is.null(file)) file = system.file("config", "caller.yaml", package = "lasco")
   if (length(file) == 1 && nzchar(file) && file.exists(file)) {
     y = read_config(file)
@@ -581,6 +586,12 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
              sprintf("cells: %s", if (is.null(cells)) "QC pass" else length(cells)),
              sprintf("sex: %s", sex %||% "from cells"), sprintf("null_cells: %s", if (is.null(nc_cells)) nc_mode else sprintf("given (%d)", length(nc_cells))),
              sprintf("multiplets: %s", if (is.null(mult)) "none" else sprintf("%d flagged of %d", sum(mult$prob > 0.5), nrow(mult))))
+  # the centromere table of the feature step, under the name cell_features() resolves (also an abbreviated one)
+  dl = list(...)
+  k = which(names(formals(cell_features))[pmatch(names(dl) %||% character(), names(formals(cell_features)))] %in% "centromeres")
+  cen_in = if (is.null(features) && length(k)) dl[[k[1]]]
+  if (!is.null(cen_in))
+    inputs = c(inputs, sprintf("centromeres: %s", if (is.character(cen_in) && length(cen_in) == 1) normalizePath(cen_in, mustWork = FALSE) else "table"))
 
   # 1. features
   feat_path = NULL

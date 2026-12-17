@@ -265,3 +265,87 @@ test_that("write_bins_h5ad: a missing string reads back as NA (anndata categoric
   expect_identical(lasco:::h5_read_df(fa, "var")$ref, snps$ref)
   rhdf5::h5closeAll()
 })
+
+# ---- config and QC readers ---------------------------------------------------------------------------------------
+
+test_that("read_config: the bundled caller.yaml has one key per caller_defaults() entry plus the normal / tumour blocks", {
+  y = read_config(system.file("config", "caller.yaml", package = "lasco"))
+  d = caller_defaults()
+  expect_type(y, "list")
+  expect_setequal(names(y), c(names(d), "normal", "tumour"))
+  expect_equal(y$null_q, d$null_q)
+  expect_equal(unlist(y$shifts)[c("loss", "gain")], d$shifts[c("loss", "gain")])
+  expect_equal(as.numeric(unlist(y$strata_breaks)), as.numeric(d$strata_breaks))
+  expect_equal(unlist(y$tile_sizes)[names(d$tile_sizes)], d$tile_sizes)
+  expect_identical(unlist(y$acrocentric_p), d$acrocentric_p)
+  expect_identical(y$tabix, "")                                    # "" = the tabix on the PATH
+  expect_type(y$normal, "list")
+  expect_true(all(names(y$normal) %in% names(formals(caller_normal))))
+  expect_true(all(names(y$tumour) %in% names(clone_defaults())))
+})
+
+test_that("read_config: a user yaml comes back as written, unknown keys included; caller_params() warns on those and applies the rest", {
+  f = tempfile(fileext = ".yaml")
+  writeLines(c("# a user copy of caller.yaml", "null_q: 0.99   # stricter", "shifts:", "  loss: -1.0", "  gain: 0.6",
+               "acrocentric_p: [chr13p, chr21p]", "my_key: 3", "normal:", "  n_draws: 500"), f)
+  y = read_config(f)
+  expect_identical(names(y), c("null_q", "shifts", "acrocentric_p", "my_key", "normal"))
+  expect_equal(y$null_q, 0.99)
+  expect_equal(unlist(y$shifts), c(loss = -1, gain = 0.6))
+  expect_identical(unlist(y$acrocentric_p), c("chr13p", "chr21p"))
+  expect_equal(y$my_key, 3)
+  expect_equal(y$normal$n_draws, 500)
+  # the fallback parser (no yaml package) reads the same values
+  z = lasco:::parse_simple_yaml(readLines(f))
+  expect_identical(names(z), names(y))
+  expect_equal(z$null_q, y$null_q)
+  expect_equal(unlist(z$shifts), unlist(y$shifts))
+  expect_identical(unlist(z$acrocentric_p), unlist(y$acrocentric_p))
+  expect_equal(z$normal$n_draws, y$normal$n_draws)
+  # the reader does not judge keys: caller_params() does
+  expect_warning(p <- caller_params(f), "unknown key\\(s\\) in .*: my_key")
+  expect_equal(p$null_q, 0.99)
+  expect_equal(p$shifts, c(loss = -1, gain = 0.6))
+  expect_identical(p$acrocentric_p, c("chr13p", "chr21p"))
+  expect_false("my_key" %in% names(p))
+  expect_equal(p$normal$n_draws, 500)
+  expect_equal(p[setdiff(names(caller_defaults()), c("null_q", "shifts", "acrocentric_p"))],
+               caller_defaults()[setdiff(names(caller_defaults()), c("null_q", "shifts", "acrocentric_p"))])
+})
+
+test_that("read_config: the sample template reads into the layout cli_sample() expects", {
+  cfg = read_config(system.file("extdata", "sample_template.yaml", package = "lasco"))
+  expect_true(all(c("reference", "outputs", "samples") %in% names(cfg)))
+  s = cli_sample(cfg, names(cfg$samples)[1])
+  expect_identical(s$name, names(cfg$samples)[1])
+  expect_true(s$sex %in% c("female", "male"))
+  expect_identical(s$dir, file.path(cfg$outputs$root, s$name, "extract"))
+})
+
+test_that("read_config: a missing, empty or multiple path stops naming it", {
+  expect_error(read_config(file.path(tempdir(), "no_such_config.yaml")), "read_config: no such file: '.*no_such_config\\.yaml'")
+  expect_error(read_config(""), "read_config: no such file: ''", fixed = TRUE)
+  f = tempfile(fileext = ".yaml"); writeLines("a: 1", f)
+  expect_error(read_config(c(f, f)), "read_config: no such file")
+  expect_error(read_config(character()), "read_config: no such file")
+})
+
+test_that("read_cells_qc: a `cell` column is moved first; without one the first column is the cell", {
+  f = tempfile(fileext = ".tsv")
+  writeLines(c("n_pass\tcell\tn_clean", "10\tAAAC-1\t9", "5\tAAAG-1\t4"), f)
+  q = read_cells_qc(f)
+  expect_s3_class(q, "data.table")
+  expect_identical(names(q), c("cell", "n_pass", "n_clean"))
+  expect_identical(q$cell, c("AAAC-1", "AAAG-1"))
+  expect_equal(q$n_clean, c(9, 4))
+  writeLines(c("barcode\tn_pass\tn_clean", "AAAC\t10\t9", "AAAG\t5\t4"), f)
+  q = read_cells_qc(f)
+  expect_identical(names(q), c("cell", "n_pass", "n_clean"))
+  expect_identical(q$cell, c("AAAC", "AAAG"))
+  # the cells_qc.tsv of a written simulation: one row per cell, in the cell order
+  d = file.path(tempdir(), "sim_io_qc")
+  paths = write_sim_dataset(sim_flat, d)
+  q = read_cells_qc(paths$cells_qc)
+  expect_identical(q$cell, sim_flat$scn$cells$cell)
+  expect_equal(q$n_frag, sim_flat$scn$cells$n_frag)
+})

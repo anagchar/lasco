@@ -2101,3 +2101,50 @@ test_that("check_params: the parameters of the one-copy model", {
   expect_error(check_params(modifyList(p, list(haploid_shifts = c(-6, 1)))), "haploid_shifts")
   expect_silent(check_params(modifyList(p, list(haploid_shifts = c(loss = -5, gain = 0.9)))))
 })
+
+test_that("regions_from_features: one row per region in the regions schema; tile coordinates from the names, others NA", {
+  rg = fake_regions()[class %in% c("arm", "chrom", "5Mb", "10Mb")]
+  ff = fake_features(4, rg, seed = 2)
+  r = regions_from_features(ff)
+  expect_silent(check_regions(r))
+  expect_identical(names(r), c("region", "class", "sd_class", "chrom", "start", "end", "n_bins", "n_use", "eligible",
+                               "null_region", "allelic_ok"))
+  expect_identical(r$region, unique(ff$region))
+  expect_identical(r$class, rg$class[match(r$region, rg$region)])
+  expect_identical(r$chrom, rg$chrom[match(r$region, rg$region)])
+  # tiles: start from the name, end = start + the class's tile size (not truncated at the chromosome end)
+  t5 = r[region == tile_name("5Mb", "chr1", 5e6)]
+  expect_equal(c(t5$start, t5$end), c(5e6, 1e7))
+  t10 = r[class == "10Mb"]
+  expect_equal(t10$end - t10$start, rep(1e7, nrow(t10)))
+  expect_equal(t10$start, rg[class == "10Mb", start])
+  # arms and chromosomes: no coordinates; bin counts unknown
+  expect_true(all(is.na(r[class %in% c("arm", "chrom"), c(start, end)])))
+  expect_true(all(is.na(r$n_bins)) && all(is.na(r$n_use)))
+  expect_true(all(r$allelic_ok))
+})
+
+test_that("regions_from_features: eligible if any row is, null_region if all rows are; sd_class and chrom derived when missing", {
+  rg = fake_regions()[class %in% c("arm", "chrom", "5Mb")]
+  ff = fake_features(3, rg, seed = 3)
+  ff[region == "chr2p", eligible := c(FALSE, TRUE, FALSE)]
+  ff[region == "chr8", eligible := FALSE]
+  ff[region == "chr21q" & cell == "cell_0002", null_region := FALSE]
+  r = regions_from_features(ff)
+  expect_true(r[region == "chr2p", eligible])
+  expect_false(r[region == "chr8", eligible])
+  expect_false(r[region == "chr21q", null_region])
+  expect_true(r[region == "chr21p", null_region])
+  # a features table without sd_class / chrom: sd_class = class, chrom from the region names (tile, arm, chromosome)
+  r2 = regions_from_features(copy(ff)[, c("sd_class", "chrom") := NULL])
+  expect_identical(r2$sd_class, r2$class)
+  expect_identical(r2$chrom, r$chrom)
+  # an event region keeps NA coordinates and is not taken for a tile
+  fe = ff[region == "chr1"][, `:=`(region = "event|chr1:0-1000", class = "event", sd_class = "event")]
+  re = regions_from_features(rbind(ff, fe))
+  expect_true(is.na(re[class == "event", start]) && is.na(re[class == "event", end]))
+  # tile sizes come from params: a tile class it lacks gets no coordinates
+  p = caller_defaults(); p$tile_sizes = p$tile_sizes[c("10Mb", "20Mb")]
+  r3 = regions_from_features(ff, p)
+  expect_true(all(is.na(r3[class == "5Mb", c(start, end)])))
+})
