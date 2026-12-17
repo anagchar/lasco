@@ -1559,6 +1559,41 @@ test_that("plot_cells.R on a call_scn.R --features run reads the recorded featur
   expect_true(any(grepl("the centromere table of the run's precomputed features is not recorded", log, fixed = TRUE)),
               info = paste(log, collapse = "\n"))
   expect_true(any(grepl("centromeres hg38 (package)", log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  # the other unusable files, each with its own matching stamp: not an .rds, no votes (built without keep_votes), none of
+  # the run's cells
+  not_rds = file.path(tempdir(), "callscn_cli_pre_not_rds.rds")
+  writeLines("not an rds", not_rds)
+  fv = fe
+  fv$votes = NULL
+  no_votes = file.path(tempdir(), "callscn_cli_pre_no_votes.rds")
+  saveRDS(fv, no_votes)
+  fo = fe
+  colnames(fo$win$x) = paste0("other_", colnames(fo$win$x))
+  other_cells = file.path(tempdir(), "callscn_cli_pre_other_cells.rds")
+  saveRDS(fo, other_cells)
+  rm(fv, fo)
+  for (k in list(list(not_rds, "not an .rds file"), list(no_votes, "no `win`, `votes` or `atoms`, which cell_tracks() needs"),
+                 list(other_cells, "none of the run's cells"))) {
+    rk = ro_pre(paste0("callscn_cli_pre_", basename(tools::file_path_sans_ext(k[[1]]))), k[[1]], stamp_of(k[[1]]))
+    log = run("plot_cells.R", "--run", rk, "--out", paste0(rk, "_plots"), "--cells", cl, "--cores", "1")
+    expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+    expect_true(any(grepl(sprintf("the run's features %s are not usable (%s): recomputing", k[[1]], k[[2]]), log, fixed = TRUE)),
+                info = paste(log, collapse = "\n"))
+    expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE)), info = k[[2]])
+  }
+  # --sex or --centromeres alone on the run with its usable features: recomputed, not read, with the given sex or table
+  cen2 = file.path(tempdir(), "cli_centromeres_given.tsv")
+  file.copy(cen, cen2, overwrite = TRUE)
+  for (k in list(c("--sex", "female", "sex female, "), c("--centromeres", cen2, paste0("centromeres ", cen2)))) {
+    log = run("plot_cells.R", "--run", rp, k[1], k[2], "--out", file.path(tempdir(), paste0("callscn_cli_pre_plots", sub("^-+", "_", k[1]))),
+              "--cells", cl, "--cores", "1")
+    expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+    expect_true(any(grepl(paste0("--dir, --sex or --centromeres given: recomputing the feature step, not reading the run's features ",
+                                 normalizePath(frds)), log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+    expect_false(any(grepl(paste0("reading the run's features ", normalizePath(frds), " (the"), log, fixed = TRUE)), info = k[1])
+    expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE) & grepl(k[3], log, fixed = TRUE)),
+                info = paste(log, collapse = "\n"))
+  }
   # --dir (also --sex, --centromeres) asks for the recompute: the recorded features are not read
   log = run("plot_cells.R", "--run", rp, "--dir", file.path(tempdir(), "no_such_extraction"), "--out", file.path(tempdir(), "callscn_cli_pre_plots_dir"))
   expect_false(is.null(attr(log, "status")))
