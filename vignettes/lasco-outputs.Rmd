@@ -261,7 +261,7 @@ res$thresholds[level == "cell" & fold == 0][1:5, .(score, class, stratum, q, thr
 out = file.path(tempdir(), "out_caller")
 invisible(write_lasco(res, out))
 res2 = read_lasco(out)
-all.equal(res2$calls, res$calls)
+identical(res2$calls, res$calls)
 ```
 
 The components of the object:
