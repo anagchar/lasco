@@ -1,5 +1,45 @@
 # lasco 0.2.1
 
+* Documentation: `vignette("lasco-outputs")` explains the output columns that were only listed or not named: a
+  per-cell table for `cells.tsv`, the pool-row columns (`n`, `s_comb`, `s_loo`, `s_comb_llr`) and `fold` / `f_state`
+  of the calls, the feature and score columns of `features.tsv.gz` / `scores.tsv.gz`, `hstratum`, the depth null
+  columns of `null_fit.tsv`, `clone_profiles.tsv.gz`, an `assignments.tsv` table, every column of
+  `cdna_support.tsv`, and `summary.tsv`. `events.tsv` merges nested, not overlapping, regions (the text said
+  overlapping). `?write_lasco` names every row kind of `null_fit.tsv`. No change to the results.
+* `parse_region()` reads each coordinate as a whole non-negative number: plain digits, digits with thousands commas
+  or scientific notation (`chr20:28e6-` is 28,000,000, `chr1:0-1.22e+08` ends at 122,000,000). Before, it dropped
+  every character but the digits, so these read as 286 and 12208, and `chr1:5Mb-` as 5, without a word. A string that
+  is not `chrom`, `chrom:start-end` or `chrom:start-` (an empty chromosome or start, a negative, fractional or
+  unreadable coordinate, an `NA` or empty string, a start not below the end) now stops with an error naming it. The
+  result of every string that was read correctly is unchanged. `call_scn()` (events given as region strings) and
+  `call_scn.R` (`--events` or the sample yaml's `events`) check the event strings before the feature step, so a
+  malformed one stops at once instead of after the depth is read.
+* `plot_cells.R` on a run made on a features .rds (`call_scn.R --features`) reads that file again (the `features:`
+  line of the run's `NOTES.md`; the log names the file) instead of recomputing the feature step with the hg38 arms,
+  when the file is unchanged since the run: `call_scn()` now records its size and modification time in a
+  `features_file:` run note, and the `features:` path as an absolute path. A file that changed, is gone or is not
+  usable, a run without the `features_file:` line (every run written before this change), and `--dir`, `--sex` or
+  `--centromeres` give the recompute as before. `cell_features()` records its centromere table in the features
+  (element `centromeres`: the absolute path, or `"table"`; absent for the hg38 default) and `call_scn()` writes its
+  `centromeres:` note from it, for precomputed features too. A recompute for a run on features that record no table
+  uses hg38 and says so. Calls are unchanged.
+* Documentation: the name is spelled out as LASCO, **L**ong-read **A**llele-specific **S**ingle-cell **CO**py
+  number, in the README, the package help page, `DESCRIPTION`, the getting-started vignette and the extractor README.
+* `plot_cells.R --centromeres <tsv>`: the centromere table of the recomputed feature step. Without it the script
+  recomputed the features with the hg38 arms whatever table the run used. `call_scn()` now records a
+  `centromeres: <path>` run note (the absolute path; `centromeres: table` for a table given in R) when its feature
+  step is given a table, and `plot_cells.R` uses that line by default, as it does for `dir:` and `sex:`; a recorded
+  path that is gone, or a table given in R, stops with a request for `--centromeres`. Runs without the line (the hg38
+  default, and runs written before this change) use hg38 as before. Calls are unchanged.
+* `caller_params(file)` and `call_scn.R --caller-config` stop when the given caller config does not exist; before,
+  a mistyped path ran with the package defaults without a word. `file = NULL` still means the package's `caller.yaml`;
+  anything else must be one existing file, so `file = ""` now stops too (it used to return `caller_defaults()`,
+  without the `normal:` / `tumour:` blocks of `caller.yaml`).
+* `arm_regions()` writes the coordinates of its `region` strings without scientific notation (`chr1:0-122000000`, not
+  `chr1:0-1.22e+08`), so they parse back with the region parser.
+* `plot_cells.R`: a `--tracks` or `--features` file that is not an `.rds` (or a `--features` object that is not an
+  `scn_features`) stops with the reason and the usage line instead of a raw R error.
+* `call_scn.R` no longer prints a stray `[1] ".../bins_100kb.h5ad"` line at the start of a run.
 * **Several libraries of one sample: `lasco combine`** (new extractor command; the caller is unchanged). A sample
   sequenced as several libraries (replicates, or a tumour and its matched normal called together in tumour mode) is
   extracted one library at a time; `lasco combine <dir> <dir> ... --labels R1,R2,N --out <dir>` joins the extraction
@@ -12,6 +52,12 @@
   do not fit the DNA; different VCFs are not reconciled. The outputs are staged inside `--out` and moved into place
   at the end, so a refused or failed combine leaves `--out` as it was. The cDNA layers are combined too when every input holds one; `lasco
   combine-cdna` combines layers kept in other directories. The extraction format version is unchanged.
+* **Documentation: command line or R.** `vignette("lasco")` has a section "Two routes: command line or R" with every
+  step and its command and R function: the whole workflow runs on the command line (`lasco`, then `call_scn.R` and
+  `plot_cells.R`), or the extraction on the command line and the rest in R, and a run written by either route reads
+  back with `read_lasco()` (`plot_cells.R` works on a run written from R). The README's quick start shows both, and
+  its conda install puts `call_scn.R` and `plot_cells.R` on the PATH (`install -m 0755 inst/scripts/call_scn.R
+  inst/scripts/plot_cells.R "$CONDA_PREFIX/bin/"`, after every `R CMD INSTALL .`), as the container does.
 * **Documentation: phasing.** The phasing section of `vignette("lasco-inputs")` now states what matters for a
   chromosome-scale phase, its switch error rate, with the routes measured on the COLO829BL cell line against a phased
   assembly: WhatsHap, SHAPEIT4 with the read phase sets and WhatsHap again 0.121 %; an earlier longphase + SHAPEIT4
@@ -54,6 +100,14 @@
   * The outputs vignette now says what `pooled_calls.tsv` is: at the default threshold up to about 1 pool row in
     1,000 is called under the null, so a sample with about two million pool rows has about two thousand pooled calls
     without any shared event. Pooled rows carry no `p` or `q`.
+* **Documentation: shorter and reorganised.** The README, the vignettes and the extractor README were shortened, with
+  one home per topic. Two new vignettes hold the measurements and the method detail: `vignette("lasco-phasing")`
+  (phasing routes, measured switch error rates, limits) and `vignette("lasco-calling-details")` (the rules and nulls
+  of the caller).
+* **`read_lasco()` restores the data.tables it reads.** `readRDS()` leaves data.tables without their internal
+  self-reference, so the tables of a read result were not `identical()` to the written ones and a `:=` on one inside
+  a function added the column to a copy only. `read_lasco()` now restores the self-reference of every data.table in
+  the result, nested ones and those kept as attributes included; the files `write_lasco()` writes are unchanged.
 
 # lasco 0.2.0
 

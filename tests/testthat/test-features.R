@@ -279,6 +279,27 @@ test_that("cell_features on sim_norm_f: anchored orientation, carriers vs non-ca
   }
 })
 
+test_that("cell_features records its centromere table: the absolute path, \"table\", absent for the hg38 default", {
+  ev = data.table(region = "loh2", chrom = "chr2", start = 20e6, end = 40e6)
+  fe = sim_features("sim_norm_f", method = "celltype", sex = "female", events = ev, classes = c("arm", "chrom", "10Mb"))
+  expect_identical(fe$centromeres, "table")
+  d = feat_cache$sim_norm_f_dir
+  cells = sim_norm_f$scn$cells$cell[1:60]
+  cen = file.path(tempdir(), "feat_centromeres.tsv")
+  fwrite(sim_centromeres(sim_norm_f$scn$bins), cen, sep = "\t")
+  # a relative path, under an abbreviated argument name: recorded as the absolute path
+  owd = setwd(tempdir())
+  fp = tryCatch(cell_features(d, cells = cells, sex = "female", classes = "chrom", cen = basename(cen)), finally = setwd(owd))
+  expect_identical(fp$centromeres, normalizePath(cen))
+  ft = cell_features(d, cells = cells, sex = "female", classes = "chrom", centromeres = sim_centromeres(sim_norm_f$scn$bins))
+  expect_identical(ft$centromeres, "table")
+  # the same table as a path or in R: the same features
+  for (k in c("long", "regions", "win", "votes")) expect_equal(fp[[k]], ft[[k]], info = k)
+  # the hg38 default: no element, as in features built before it was recorded
+  f0 = cell_features(d, cells = cells, sex = "female", classes = "chrom")
+  expect_false("centromeres" %in% names(f0))
+})
+
 test_that("orient_blocks: a cell's own votes never orient its blocks (leak test)", {
   atoms = fake_atoms()
   regions = fake_regions(tiles = c("10Mb" = 1e7))
@@ -348,7 +369,7 @@ test_that("cell_features on an imperfect hybrid: switch errors stay in the merge
   # sim_norm_f is a perfect hybrid (one anchored phase set per chromosome). A switch error of the population phase
   # flips a stretch of the merged phase set: here chr1 6-12 Mb, a quarter of the p arm (0-24 Mb) that carries the
   # private 1:0 loss. Detection and orientation do not see it; the votes are summed as they are, so the carriers'
-  # oriented fraction moves towards 0.5 (what vignette("lasco-inputs") describes under Limits).
+  # oriented fraction moves towards 0.5 (what vignette("lasco-phasing") describes under Limits).
   s = sim_norm_f
   ev = data.table(region = "loh2", chrom = "chr2", start = 20e6, end = 40e6)
   args = list(method = "celltype", sex = "female", events = ev, classes = c("arm", "chrom", "10Mb"))

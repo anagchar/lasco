@@ -1,0 +1,172 @@
+---
+title: "Phasing: routes, measurements and limits"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Phasing: routes, measurements and limits}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+This vignette is the background of the phasing commands in `vignette("lasco-inputs")`: what was measured, how, the
+alternative routes and the limits. The step numbers (1-6) and file names are those of the
+[phasing section](lasco-inputs.html#phasing) there.
+
+## The switch error rate
+
+longphase phase blocks (typically tens to a few hundred kb) are not oriented relative to each other. A population
+(reference-panel) phase of the same sample's genotypes can join them into one phase set per chromosome. This
+documentation calls such input *chromosome-scale* phasing; the word names the regime (one phase set per chromosome),
+not its accuracy. What decides how useful it is is the switch error rate: the fraction of consecutive heterozygous
+SNPs whose relative phase is wrong. Measured on the COLO829BL lymphoblastoid line (1.72 to 1.98 million
+heterozygous SNPs on the autosomes, depending on the route) against a phased diploid assembly of the same line
+(`whatshap compare`):
+
+| route | switch error rate | block-wise Hamming distance |
+|---|---|---|
+| longphase blocks alone (within the blocks) | 0.09 % | (blocks only) |
+| WhatsHap, then SHAPEIT4 with the read phase sets, then WhatsHap again (recommended) | 0.121 % | 43.6 % |
+| an earlier longphase + SHAPEIT4 phasing of the same line, compared as it was (how its blocks were joined is not recorded; not selected with `select-hets`; 3,100 phase sets) | 0.130 % | 43.1 % |
+| longphase blocks oriented with `hybrid-phase` against the SHAPEIT4 output of the recommended route | 0.241 % | 43.8 % |
+| longphase blocks oriented with `hybrid-phase` against a Beagle 5 population phase (simpler route) | 0.399 % | 46.3 % |
+
+At this SNP density 0.12 % is about one switch every 1.4 Mb and 0.40 % one every 0.4 Mb. The two `hybrid-phase` rows
+add switches at the junctions between the blocks: about one wrongly oriented junction per 18 oriented blocks against
+the SHAPEIT4 phase and one per nine against Beagle. No route is correct at chromosome scale: the block-wise Hamming
+distance (the share of SNPs on the wrong haplotype after the best orientation of each block) is above 40 % in every
+route that joins the blocks (all rows but the first), so beyond a few switches a chromosome's phase is no better than
+chance.
+
+## What it means for each mode
+
+- **Normal mode** scores per-cell losses and copy-neutral LOH on the oriented allele fraction over a region, which
+  switch errors pull towards 0.5. On the same COLO829BL cells, of 210 cell regions with one homolog missing (selected
+  from an earlier normal-mode run on a phase made with the recommended route, by their allele fractions under that
+  phase; they read as one homolog under both phases compared here), normal mode called 205 on the 0.121 % input and
+  28 on the 0.399 % input (a cell event covering at least half of the region; selecting the regions on the
+  lower-error phase favours it). For normal-mode work, the switch error rate of the phase decides whether such events
+  are found.
+- **Tumour mode** is less sensitive to it: with the default `phase_span = "auto"` it cuts the phase sets of
+  chromosome-scale phasing into 100 kb pieces before it orients them per clone. On a joint run of COLO829 and
+  COLO829BL cells the 0.121 % and the 0.399 % inputs assigned similar numbers of tumour cells (4,647 and 4,580 of
+  5,004), in 7 and 9 clones (doublet clones not counted).
+
+**Recommendation for normal mode: WhatsHap, SHAPEIT4, WhatsHap** (steps 5-6 of `vignette("lasco-inputs")`), the
+route with the lowest measured switch error rate. Where longphase blocks are already made, `hybrid-phase` can orient
+them against the SHAPEIT4 output of the same recipe (its intermediate step; 0.241 %, fewer switch errors than with
+Beagle but twice those of the full recipe). `hybrid-phase` also accepts as its population phase a SHAPEIT4 run on the
+longphase VCF itself (with `--use-PS` on the longphase phase sets); `hybrid-phase` on such a phase has not been
+measured. The Beagle route stays documented as the simplest; on the cell line above, normal mode found 28 of the 210
+one-homolog regions with it.
+
+Why blocks alone are weak in normal mode: with blocks alone, `call_scn()` orients each block of a cell by the
+pseudobulk of the other cells (`loo`). The orientation of a block is then set by the majority of the cells, so an
+event carried by few cells is averaged away (its oriented allele fraction stays near 0.5), and allelic bias shared by
+all cells (germline copy-number variants, mapping bias, X inactivation) is aligned the same way in every cell, which
+produces false per-cell events. In one normal-tissue sample, per-cell events on the autosomes fell from 258 to 129
+when the same sample was phased into one phase set per chromosome.
+
+On a VCF with one phase set per chromosome, `call_scn()` sums the votes per region (`chromosome` orientation). It
+warns in normal mode when the allele features were oriented `loo` on block phasing, and `cell_features()` notes
+chromosomes whose phasing differs from the rest (e.g. chrX left in blocks; the unoriented blocks of such a chromosome
+are summed as they are, so its allele channel carries little or no signal).
+
+## How the recommended recipe was run
+
+The 0.121 % row of the table was made with WhatsHap 2.3 and SHAPEIT4 (4.2.2 according to the run's log; the header
+of the SHAPEIT4 output files says `shapeit4.1.3`) along the lines of steps 5-6, per autosome, with the panel and maps
+of `vignette("lasco-inputs")`. The commands are reconstructed from the run's log and the header lines of its VCF; the
+SHAPEIT4 options `--sequencing --use-PS 0.001` and the `+fill-tags` step come from the pipeline script kept with the
+run, which was edited after the run. The run started from Clair3's PASS heterozygous SNVs filtered further to
+QUAL >= 20, DP >= 15 and an allele fraction of 0.25-0.75 (step 5).
+
+After `select-hets --loci` with the same panel the result has one phase set per autosome: the SNVs outside the main
+phase set are SNVs the panel lacks, which `--loci` removes.
+
+## Orienting longphase blocks with hybrid-phase
+
+**SHAPEIT4 route** (0.241 % in the table). To keep the longphase blocks of steps 1-4, orient them against the
+SHAPEIT4 output of step 5b:
+
+```bash
+lasco hybrid-phase --blocks het_phased.vcf.gz --population 'shapeit4_{chrom}.phased.vcf.gz' \
+    --out het_hybrid.vcf.gz --block-tsv hybrid_blocks.tsv --chrom-tsv hybrid_chroms.tsv
+```
+
+and extract with `--snps het_hybrid.vcf.gz --phased`. `hybrid-phase` lets every heterozygous SNV that both files
+phase (same REF / ALT; imputed markers excluded) vote on its block's orientation, flips the blocks whose majority
+disagrees with the population phase and gives all oriented blocks one phase set per chromosome; blocks without votes
+or with a tie keep their own phase set. It reads any phased VCF or BCF, one file or one per chromosome (`{chrom}` in
+the pattern). The `--chrom-tsv` report gives, per chromosome, how often the population phase disagrees with the reads
+inside blocks (`switch_rate`, `minority_frac`: a rough check of the population phase's switch error rate) and
+`merged_ps`, the phase-set label (a position) given to the oriented blocks.
+
+**Beagle route** (switch error rate 0.399 % in the table), the simpler one. Beagle phases the sample's genotypes
+without its read phase sets; it reads bgzipped VCF (not BCF), and with `impute=false` it drops the sample's sites that
+are not in the panel (harmless when `select-hets --loci` used the same panel). `pass_het.vcf.gz` is the input of
+step 3:
+
+```bash
+for n in $(seq 1 22); do
+  awk 'BEGIN{OFS="\t"} {$1="chr"$1; print}' plink.chr${n}.GRCh38.map > plink.chr${n}.GRCh38.chr.map   # chr names
+  java -jar beagle.jar gt=pass_het.vcf.gz ref=panel_chr${n}.vcf.gz map=plink.chr${n}.GRCh38.chr.map \
+      chrom=chr${n} impute=false nthreads=8 out=popphased_chr${n}
+  tabix -p vcf popphased_chr${n}.vcf.gz
+done
+lasco hybrid-phase --blocks het_phased.vcf.gz --population 'popphased_{chrom}.vcf.gz' \
+    --out het_hybrid.vcf.gz --block-tsv hybrid_blocks.tsv --chrom-tsv hybrid_chroms.tsv
+```
+
+## chrX
+
+The commands phase the autosomes only (with a panel that has chrX, chrX of a female sample can be phased like an
+autosome). A chromosome without a population phase stays in its read-backed blocks (`hybrid-phase` keeps it with a
+warning; `cell_features()` notes it), so its allele channel carries little signal. In a male sample chrX outside the
+pseudoautosomal regions has one copy: true heterozygous SNPs are rare there, and most heterozygous calls on it are
+errors. Leaving chrX out of the SNP set (`select-hets --contigs` with chr1-chr22 only) makes chrX depth-only: a VCF
+without chrX records gives no haplotype votes there, and chrX calls then rest on read depth.
+
+## Tumour mode and phase_span
+
+Tumour mode orients each block by the pseudobulk of the cell's clone, which is the right reference for events shared
+by a clone, so it does not need a population phase: the block-only VCF of steps 1-4 is enough. A chromosome-scale VCF
+(e.g. the one made for normal-mode work on the same donor) can be used as well: the caller parameter `phase_span`
+(default `"auto"`) cuts the phase sets of every chromosome with chromosome-scale phasing into 100 kb chunks before
+tumour mode orients them, so the population phase is trusted over at most that length, as the read-backed blocks
+would be. Chromosomes still in blocks (e.g. chrX left in blocks) and block-phased extractions are not changed. The run
+notes name the capped chromosomes and the phasing regime before and after the cap. A number sets the span and caps
+every chromosome (`phase_span: 200000` in the caller yaml, `--phase-span 200000` of `call_scn.R`; 2e5 also works);
+`"off"` (`--phase-span off`) switches the cap off and gives the uncapped results of earlier versions, in which clone
+discovery on a chromosome-scale phase usually collapses. The cap recovers what the read-backed blocks give, not more,
+and the right span depends on the switch error rate of the population phase.
+
+## Limits
+
+- A switch error puts the votes after it on the wrong haplotype in every cell, so the oriented allele fraction of a real
+  event moves towards 0.5. Normal mode scores losses and copy-neutral LOH at a major-haplotype fraction of 0.98; at an
+  attenuated fraction a gain state can fit better, and the event is not called. In simulations, per-cell recall of an
+  arm loss fell from 1.00 without switch errors to 0.88, 0.65 and 0.00 with a switch error every 20, 10 and 2 Mb, with a
+  large spread between simulated genomes. Copy-neutral LOH, which has no depth signal, fell further (0.53 and 0.00 at 20
+  and 10 Mb): losses with a clear depth shift (whole chromosomes, large losses) are less affected than copy-neutral
+  events, but not immune. On real data, per-cell recall of losses and copy-neutral LOH depends on the switch error rate
+  as the measurements above show. An attenuation-aware state set exists as an opt-in (caller parameter `states_normal:
+  "normal_att"`, or `"auto"` to use it whenever the phasing regime is chromosome-scale; the grid `f_att_normal`, by
+  default 0.70, 0.80, 0.90 and 0.98): it scores losses and copy-neutral LOH also at attenuated fractions, so that
+  attenuated events keep their label. It trades recall of attenuated losses and copy-neutral LOH against more false loss
+  / copy-neutral LOH labels on cells without events and some recall of gains (its lower fractions overlap the 2:1 and
+  3:1 gain fractions, so weak gains can be labelled copy-neutral LOH); the total number of calls stays at the null
+  budget. It is not the default: the right grid depends on the switch error rate of the population phase and has not
+  been benchmarked on real data. The two combine with the windowed allele term that normal mode uses by default on
+  chromosome-scale phasing (caller parameter `win_score`): it trusts the phase only inside 1 Mb windows, so it is not
+  attenuated, but it is scored only at near-complete LOH (0.98); under `normal_att` the 0.98 loss / copy-neutral LOH
+  rows take the better of the oriented and the windowed evidence and the attenuated rows stay oriented.
+- With blocks alone, only events shared by several percent of the cells are visible in the allele channel. The depth
+  channel does not depend on phasing.
+
+## Barcode map of 10x Multiome
+
+For the 10x Multiome kit the barcode map (`--barcode-map`) is the pair of the kit's two barcode whitelists. According
+to a third-party description of the Cell Ranger ARC installation (not the vendor's documentation), it ships them as
+two files named `737K-arc-v1.txt.gz`, the ATAC list in `lib/python/atac/barcodes/` and the gene-expression list in
+`lib/python/cellranger/barcodes/`, and line *n* of one is the partner of line *n* of the other; check this in your
+installation. Both files have 736,320 barcodes. The command that pastes them into the map is in the
+[What you need](lasco-inputs.html#what-you-need) section of `vignette("lasco-inputs")`.

@@ -7,7 +7,7 @@
 caller_params(file = NULL, overrides = list())
 }
 \arguments{
-\item{file}{YAML file (NULL = the package's \code{caller.yaml}; a missing file gives the defaults)}
+\item{file}{YAML file (NULL = the package's \code{caller.yaml}; a file that is given and does not exist is an error)}
 
 \item{overrides}{named list of values that replace the file's / default values}
 }

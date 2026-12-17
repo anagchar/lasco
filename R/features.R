@@ -1048,7 +1048,7 @@ apply_cell_meta = function(meta, cell_meta) {
 #' @param null_exclude chromosomes / regions without null rows (known events)
 #' @param phasing "auto", "chromosome", "block" (= "loo"), "loo" or "mirrored". `auto` = `chromosome` when
 #'   [detect_phasing()] finds chromosome-wide phase sets, else `loo`. Chromosome-wide phasing is recommended for
-#'   normal tissue (`lasco hybrid-phase`; `vignette("lasco-inputs")` for its limits): `loo` orients each
+#'   normal tissue (`lasco hybrid-phase`; `vignette("lasco-phasing")` for its limits): `loo` orients each
 #'   block by the other cells, cannot show allelic events carried by few cells and aligns allelic bias shared by all
 #'   cells
 #' @param groups NULL, the name of a `cell_meta` column, a vector named by cell, or one label per kept
@@ -1066,7 +1066,9 @@ apply_cell_meta = function(meta, cell_meta) {
 #'   (`detected`, `orientation`), `phasing_chrom` (the per-chromosome regimes, [phasing_by_chrom()]; the notes name
 #'   chromosomes whose regime differs from `detected`), `win_allelic` (the windowed allele term, when computed: `rho`,
 #'   `f_grid`, `windows`, `note`, and `f_gain` with `params$win_f_gain` (by default 2/3, 3/4, 0.8), whose columns
-#'   `wag_f<fff>` are then in `long`), `use_y` (the chrY bins of the one-copy model; absent without it)
+#'   `wag_f<fff>` are then in `long`), `use_y` (the chrY bins of the one-copy model; absent without it),
+#'   `centromeres` (the centromere table the features were built on: its absolute path when `centromeres` is a path,
+#'   `"table"` when it is a table; absent for the hg38 default, as in features built before this element existed)
 #' @export
 cell_features = function(dir, cells = NULL, cell_meta = NULL, method = c("celltype", "model"), ref_cells = NULL, min_cells_type = 20,
                          use = NULL, sex = NULL, centromeres = NULL, classes = c("arm", "chrom", "5Mb", "10Mb", "20Mb", "50Mb"),
@@ -1087,6 +1089,8 @@ cell_features = function(dir, cells = NULL, cell_meta = NULL, method = c("cellty
     if (verbose) cli_log(sprintf("[%.1f min] ", as.numeric(difftime(Sys.time(), t0, units = "mins"))), ...)
     invisible()
   }
+  cen_source = if (is.null(centromeres)) NULL else if (is.character(centromeres) && length(centromeres) == 1)
+    normalizePath(centromeres, mustWork = FALSE) else "table"
   centromeres = centromeres %||% hg38_centromeres()
 
   scn = read_sample_depth(dir, layers = layers)
@@ -1221,6 +1225,7 @@ cell_features = function(dir, cells = NULL, cell_meta = NULL, method = c("cellty
              win = win, params = params, notes = notes, use = use, phasing = c(detected = detected, orientation = orientation),
              phasing_chrom = pbc, win_allelic = wa_info)
   if (!is.null(use_y)) out$use_y = use_y
+  if (!is.null(cen_source)) out$centromeres = cen_source
   structure(out, class = "scn_features")
 }
 

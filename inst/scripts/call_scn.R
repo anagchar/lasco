@@ -119,7 +119,7 @@ if (nzchar(cfg_file)) {
 s = if (nzchar(a$sample)) cli_sample(cfg, a$sample) else list(name = "sample")
 dir = if (nzchar(a$dir)) a$dir else s$dir
 if (!length(dir) || !nzchar(dir[1])) fail("give --dir <extraction dir> (or --config + --sample)")
-if (!nzchar(a$features)) tryCatch(bins_file(dir), error = function(e) fail(conditionMessage(e)))
+if (!nzchar(a$features)) invisible(tryCatch(bins_file(dir), error = function(e) fail(conditionMessage(e))))
 # mode: --mode, else the sample's `type` (trimmed, any case): normal when missing or empty, tumour / tumor, else an error
 stype = if (length(s$type) == 1 && !is.na(s$type)) trimws(as.character(s$type)) else ""
 if (!nzchar(a$mode) && nzchar(stype) && !tolower(stype) %in% c("normal", "tumour", "tumor"))
@@ -135,8 +135,10 @@ sex = if (nzchar(a$sex)) a$sex else s$sex
 if (!is.null(sex)) sex = tryCatch(lasco:::check_sex(sex, "--sex"), error = function(e) fail(conditionMessage(e)))
 # events: name=region or a bare region (named after the region, e.g. chr7 -> event|chr7); 0-based half-open coordinates
 events = if (nzchar(a$events)) lasco:::parse_event_arg(a$events) else if (!is.null(s$events)) unlist(s$events) else NULL
+if (!is.null(events)) invisible(tryCatch(parse_region(events), error = function(e) fail(conditionMessage(e))))
 cen = if (nzchar(a$centromeres)) a$centromeres else cfg$reference$centromeres
 if (!is.null(cen) && !file.exists(cen)) fail("centromere table not found: ", cen)
+if (nzchar(a$caller_config) && !file.exists(a$caller_config)) fail("caller config not found: ", a$caller_config)
 params = caller_params(if (nzchar(a$caller_config)) a$caller_config else NULL,
                        overrides = if (nzchar(a$phase_span)) list(phase_span = a$phase_span) else list())
 if (nzchar(a$seed)) params$seed = as.numeric(a$seed)

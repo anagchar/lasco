@@ -34,12 +34,17 @@ utils::globalVariables(c("called", "reportable", "level", "cell", "n_calls", "n_
 #' up to the full defaults ([clone_defaults()], the defaults of [caller_normal()]); [call_scn()] passes it to the
 #' caller of its mode (its `caller_args` take precedence) and records the values used in the result's `params`,
 #' so the `params.yaml` of [write_lasco()] reads back with this function.
-#' @param file YAML file (NULL = the package's `caller.yaml`; a missing file gives the defaults)
+#' @param file YAML file (NULL = the package's `caller.yaml`; a file that is given and does not exist is an error)
 #' @param overrides named list of values that replace the file's / default values
 #' @return named list (the keys of [caller_defaults()], plus `tumour` / `normal` when the file has those blocks)
 #' @export
 caller_params = function(file = NULL, overrides = list()) {
   p = caller_defaults()
+  if (!is.null(file)) {
+    if (!is.character(file) || length(file) != 1 || is.na(file))
+      stop("caller_params: `file` must be one path (or NULL for the package's caller.yaml)", call. = FALSE)
+    if (!file.exists(file)) stop("caller_params: caller config not found: \"", file, "\"", call. = FALSE)
+  }
   if (is.null(file)) file = system.file("config", "caller.yaml", package = "lasco")
   if (length(file) == 1 && nzchar(file) && file.exists(file)) {
     y = read_config(file)
@@ -429,7 +434,7 @@ utils::globalVariables(c("st", "k", "region", "wgn_", "k0_", "n_window_gain", "w
 #' for this re-orientation, and the orientation is the one the features record, or `auto` when that is what `auto`
 #' gives for their regime); the features object given is not changed and the capped votes are not stored. The cap is
 #' for a chromosome-scale (hybrid) phase in tumour mode, whose population phase has switch errors that make clone
-#' discovery collapse; see `vignette("lasco-inputs")`. The run notes give the span, the chromosomes (with
+#' discovery collapse; see `vignette("lasco-phasing")`. The run notes give the span, the chromosomes (with
 #' `"auto"`) and the regime before and after the cap; normal mode ignores `phase_span` (an explicit number with a run
 #' note).
 #' @param dir extraction directory (the bins file `bins_<tag>.h5ad`, by default `bins_100kb.h5ad`; fragments.tsv.gz +
@@ -492,12 +497,13 @@ utils::globalVariables(c("st", "k", "region", "wgn_", "k0_", "n_window_gain", "w
 #'   "block", "loo" or "mirrored"; both modes; ignored with precomputed `features`). Normal mode with `loo` on
 #'   block phasing (read-backed blocks without a population phase) gives a warning and a run note: it aligns allelic
 #'   bias shared by all cells (false per-cell events) and cannot show allelic events carried by few cells, so
-#'   chromosome-scale phasing is recommended (`lasco hybrid-phase`; `vignette("lasco-inputs")` for its
+#'   chromosome-scale phasing is recommended (`lasco hybrid-phase`; `vignette("lasco-phasing")` for its
 #'   limits). `chromosome` on block phasing (overall, or on a chromosome with votes) and, in normal
 #'   mode, `mirrored` (a diagnostic orientation) also give a warning and a run note; so does tumour mode on
 #'   chromosome-scale phasing (read-based blocks, oriented per clone, are preferable there)
 #' @param ... extra arguments for [cell_features()] (e.g. `centromeres`, `classes`, `qc`)
-#' @return `lasco` with `features` (the long table), `feature_info` (path, cells, phasing, phasing_chrom (the
+#' @return `lasco` with `features` (the long table), `feature_info` (path, file (size and modification time of a features
+#'   .rds, as in the `features_file:` run note), cells, phasing, phasing_chrom (the
 #'   per-chromosome phasing regimes, [phasing_by_chrom()]), notes; tumour mode with a phase-set cap: `phase_span`, a
 #'   list of the span, the value asked for (`requested`: `"auto"` or the number), the capped chromosomes (`chroms`; NULL
 #'   = all) and the regime and orientation before and after the cap, which [cell_tracks()] reads), `scores`
@@ -518,6 +524,9 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
   phasing = match.arg(phasing, c("auto", "chromosome", "block", "loo", "mirrored"))
   phasing_req = if (is.null(features)) phasing else NA_character_   # ignored with precomputed features
   sex = check_sex(sex, "call_scn")
+  # event strings checked before the feature step, which reads the depth first and parses them only then
+  if (is.character(events) || is.list(events) && !is.data.frame(events))
+    tryCatch(parse_region(unlist(events)), error = function(e) stop("call_scn: `events`: ", conditionMessage(e), call. = FALSE))
   # caller argument blocks of the parameters (caller_params `normal:` / `tumour:`); caller_args take precedence
   sp = split_params(params)
   params = fill_params(sp$params)                       # a partial list means the defaults for the rest
@@ -583,9 +592,15 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
              sprintf("multiplets: %s", if (is.null(mult)) "none" else sprintf("%d flagged of %d", sum(mult$prob > 0.5), nrow(mult))))
 
   # 1. features
-  feat_path = NULL
+  feat_path = NULL; feat_file = NULL
   feat_computed = is.null(features)
-  if (is.character(features)) { feat_path = features; say("reading features ", features); features = readRDS(features) }
+  if (is.character(features)) {
+    feat_path = normalizePath(features, mustWork = FALSE); say("reading features ", features)
+    # size and modification time (UTC, seconds) identify the file the run read: plot_cells.R reuses it only when they match
+    fi = file.info(features)
+    feat_file = sprintf("%.0f bytes, modified %s", fi$size, format(fi$mtime, "%F %T", tz = "UTC"))
+    features = readRDS(features)
+  }
   if (is.null(features)) {
     say("cell_features (", if (mode == "normal") "celltype" else "model", " depth)")
     if (mode == "normal") {
@@ -636,6 +651,9 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
               call. = FALSE)
     if (!is.null(cells) && mode == "normal") features = subset_features(features, cells)
   }
+  # the centromere table the features were built on (cell_features(); absent for the hg38 default and older features)
+  cen_f = if (is.list(features)) features[["centromeres"]]
+  if (is.character(cen_f) && length(cen_f) == 1 && !is.na(cen_f)) inputs = c(inputs, sprintf("centromeres: %s", cen_f))
   if (feat_computed) cap = resolve_phase_span(span_req, mode, features)
   span_note = NULL; span_info = NULL
   if (mode == "normal" && is.numeric(span_req) && length(span_req) == 1L && is.finite(span_req)) {
@@ -895,7 +913,7 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
   res$cells = ct
 
   res$features = long
-  res$feature_info = list(path = feat_path, cells = ftab, phasing = features$phasing, phasing_chrom = features$phasing_chrom,
+  res$feature_info = list(path = feat_path, file = feat_file, cells = ftab, phasing = features$phasing, phasing_chrom = features$phasing_chrom,
                           notes = features$notes, use = features$use)
   if (!is.null(span_info)) res$feature_info$phase_span = span_info     # the applied cap (cell_tracks() reads it)
   # parameters of the run: the caller's own record (tumour: + the full `tumour` options) over the input parameters,
@@ -915,6 +933,7 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
                 sprintf("lasco %s from %s; git %s", as.character(utils::packageVersion("lasco")),
                         tryCatch(find.package("lasco"), error = function(e) "?"), git_rev()),
                 if (!is.null(feat_path)) sprintf("features: %s", feat_path) else "features: computed",
+                if (!is.null(feat_file)) sprintf("features_file: %s", feat_file),
                 inputs, hap_note)
   res$run = list(mode = mode, minutes = mins(), host = host, time = Sys.time(), git = git_rev(), inputs = inputs)
   say(sprintf("done (%.1f min)", mins()))
@@ -1022,8 +1041,11 @@ utils::globalVariables("part")
 #' Flat tables: `cells.tsv` (cell, qc, stratum, fold, null_cell, n_calls, n_events, clone / posterior /
 #' doublet_like / ref_pool when present), `calls.tsv` (cell- and clone-level calls: called rows in normal mode,
 #' all inherited / confirmed rows in tumour mode), `pooled_calls.tsv` (called pool rows), `events.tsv`,
-#' `thresholds.tsv`, `null_fit.tsv` (depth t rows + rho; tumour mode also the confirmation null: `depth_t_confirm` rows,
-#' always the input depth t, and `allelic_rho_confirm`, refitted on the reference pool with `ref_null = "rho"`), `false_calls.tsv` + `false_events.tsv` + `expected_false.tsv`
+#' `thresholds.tsv`, `null_fit.tsv` (depth t rows + rho; normal mode with the windowed allele term also
+#' `allelic_rho_window`; tumour mode also `reference_thr`, the threshold of [clean_reference()], and the confirmation
+#' null: `depth_t_confirm` rows, always the input depth t, and `allelic_rho_confirm`, refitted on the reference pool
+#' with `ref_null = "rho"` and at least `min_ref` pool cells, else the input rho), `false_calls.tsv` +
+#' `false_events.tsv` + `expected_false.tsv`
 #' (normal mode; [event_fdr()]), `null_selection_check.tsv` (normal mode with `call_scn(null_check = TRUE)`),
 #' tumour mode: `clones.tsv`, `assignments.tsv`, `clone_segments.tsv`, `clone_profiles.tsv.gz`,
 #' `reference_pool.txt`; `regions.tsv`; `result.rds` (the object without scores and features), `params.yaml` (normal
@@ -1179,6 +1201,16 @@ relabel_legacy = function(x) {
   x
 }
 
+# readRDS() leaves data.tables without their self-reference, so `:=` inside a function would act on a copy: restore it
+restore_selfref = function(x) {
+  if (!is.list(x)) return(x)
+  for (a in setdiff(names(attributes(x)), c("names", "row.names", "class", ".internal.selfref")))
+    if (is.list(attr(x, a))) attr(x, a) = restore_selfref(attr(x, a))
+  if (is.data.table(x)) return(setalloccol(x))
+  if (!is.data.frame(x)) for (i in seq_along(x)) if (is.list(x[[i]])) x[[i]] = restore_selfref(x[[i]])
+  x
+}
+
 #' Read a caller result written by [write_lasco()]
 #'
 #' A `result.rds` written by scphasedcn <= 0.1.1 (the earlier name of the package) reads back as a `lasco` object.
@@ -1190,7 +1222,7 @@ read_lasco = function(out) {
   if (!file.exists(p)) stop("read_lasco: no result.rds in ", out)
   x = relabel_legacy(readRDS(p))
   if (!inherits(x, "lasco")) stop("read_lasco: ", p, " is not a lasco object")
-  x
+  restore_selfref(x)
 }
 
 #' Headline numbers of a caller result

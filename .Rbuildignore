@@ -5,6 +5,7 @@
 ^\.Rbuildignore$
 ^README\.md$
 ^CONTRIBUTING\.md$
+^REVIEW\.md$
 ^LICENSE\.md$
 ^python$
 ^containers$
@@ -18,3 +19,5 @@
 ^Meta$
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^tests/test-map\.tsv$
+^tests/coverage-summary\.tsv$
