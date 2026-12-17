@@ -1,6 +1,6 @@
 # lasco: the Python extractor of LASCO
 
-Extraction layer of the [LASCO](https://github.com/ljwharbers/lasco) single-cell copy-number caller (the R package `lasco`). One pass
+Extraction layer of the [LASCO](https://github.com/ljwharbers/lasco) (Long-read Allele-specific Single-cell Copy number) caller (the R package `lasco`). One pass
 per chromosome over a SPLONGGET DNA BAM (10x Multiome barcodes in the `CB` tag, Oxford Nanopore reads) writes the
 directory the `lasco` R package reads:
 
