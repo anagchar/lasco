@@ -344,11 +344,11 @@ test_that("call_scn takes precomputed features, explicit null cells and multiple
 })
 
 test_that("call_scn records the centromere table of its feature step as an absolute path, also under an abbreviated name", {
-  # the feature step (with the arguments of cell_features()) returns the features of the default run: only the run
-  # note is under test
+  # the feature step (with the arguments of cell_features()) returns the features of the default run, recording the
+  # table it was given as cell_features() does: only the run note is under test
   fe = norm_features()
   mock = cell_features
-  body(mock) = quote(copy(fe))
+  body(mock) = quote({ f = copy(fe); f$centromeres = normalizePath(centromeres, mustWork = FALSE); f })
   environment(mock) = environment()
   local_mocked_bindings(cell_features = mock)
   cen = file.path(tempdir(), "callscn_cen_abbrev.tsv")
@@ -359,12 +359,46 @@ test_that("call_scn records the centromere table of its feature step as an absol
   expect_true(paste0("centromeres: ", normalizePath(cen)) %in% r$notes, info = paste(r$notes, collapse = "\n"))
 })
 
+test_that("call_scn records the centromere table of precomputed features and the absolute path of their .rds", {
+  # features built on a table given as a path, read from an .rds given as a relative path
+  cen = file.path(tempdir(), "callscn_cen_pre.tsv")
+  fe = norm_features()
+  fe$centromeres = normalizePath(cen, mustWork = FALSE)
+  frds = file.path(tempdir(), "callscn_pre_features.rds")
+  saveRDS(fe, frds)
+  owd = setwd(tempdir())
+  r = tryCatch(call_scn(sim_dir("sim_norm_f"), "normal", features = basename(frds), embedding = FALSE, keep_scores = FALSE, verbose = FALSE),
+               finally = setwd(owd))
+  expect_true(paste0("features: ", normalizePath(frds)) %in% r$notes, info = paste(r$notes, collapse = "\n"))
+  expect_identical(r$feature_info$path, normalizePath(frds))
+  # the stamp of the file read (size, modification time in UTC to the second), the note after the `features:` one
+  fi = file.info(frds)
+  stamp = sprintf("%.0f bytes, modified %s", fi$size, format(fi$mtime, "%F %T", tz = "UTC"))
+  expect_identical(r$notes[grep("^features: ", r$notes) + 1L], paste0("features_file: ", stamp))
+  expect_identical(r$feature_info$file, stamp)
+  # the note of the features' table, in the place of the note of a computed feature step (after the multiplets)
+  k = grep("^centromeres: ", r$notes)
+  expect_identical(r$notes[k], paste0("centromeres: ", fe$centromeres))
+  expect_identical(k, grep("^multiplets: ", r$notes) + 1L)
+  expect_true(paste0("centromeres: ", fe$centromeres) %in% r$run$inputs)
+  # features built on a table given in R
+  r2 = call_scn(sim_dir("sim_norm_f"), "normal", features = norm_features(), embedding = FALSE, keep_scores = FALSE, verbose = FALSE)
+  expect_true("centromeres: table" %in% r2$notes, info = paste(r2$notes, collapse = "\n"))
+  # a features object: no file, so no stamp
+  expect_true("features: computed" %in% r2$notes)
+  expect_false(any(grepl("^features_file:", r2$notes)))
+  expect_null(r2$feature_info$file)
+})
+
 test_that("call_scn with mask_f0 runs the bias mask pass and records it; depth is untouched", {
   res = norm_result()
   expect_null(res$null_fit$allelic_mask)                                  # default: no mask pass
   # the features of the default run (the mask pass starts from them; their parameters do not depend on the mask keys)
-  # (a centromere table given with precomputed features is not used: a warning, and no centromeres run note)
-  expect_warning(r <- call_scn(sim_dir("sim_norm_f"), "normal", features = norm_features(), verbose = FALSE,
+  # (features that do not record their centromere table, as those built before cell_features() recorded it, and a
+  # centromere table given with them, which is not used: a warning, and no centromeres run note)
+  fe0 = norm_features()
+  fe0$centromeres = NULL
+  expect_warning(r <- call_scn(sim_dir("sim_norm_f"), "normal", features = fe0, verbose = FALSE,
                                params = modifyList(caller_defaults(), list(mask_f0 = TRUE)),
                                centromeres = cs_centromeres(sim_norm_f$scn$bins)),
                  "these inputs of the feature step are not used: centromeres (...)", fixed = TRUE)
@@ -1509,4 +1543,137 @@ test_that("plot_cells.R plots a call_scn.R output end to end and re-plots its sa
     expect_true(any(grepl(b$msg, log, fixed = TRUE)), info = paste(b$msg, paste(log, collapse = "\n")))
     expect_true(any(grepl("Usage: plot_cells.R --run", log, fixed = TRUE)), info = b$msg)
   }
+})
+
+test_that("plot_cells.R on a call_scn.R --features run reads the recorded features when unchanged; else it recomputes with the recorded table", {
+  skip_if_not(testthat::is_checking() || isTRUE(as.logical(Sys.getenv("LASCO_TEST_CLI", "FALSE"))))
+  skip_on_cran()                                       # ~2 min of Rscript runs
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  rs = file.path(R.home("bin"), "Rscript")
+  run = function(script, ...) suppressWarnings(system2(rs, c(system.file("scripts", script, package = "lasco"), ...),
+                                                       stdout = TRUE, stderr = TRUE))
+  stamp_of = function(f) { fi = file.info(f); sprintf("%.0f bytes, modified %s", fi$size, format(fi$mtime, "%F %T", tz = "UTC")) }
+  d = sim_dir("sim_norm_f")
+  cen = file.path(tempdir(), "cli_centromeres.tsv")
+  fwrite(cs_centromeres(sim_norm_f$scn$bins), cen, sep = "\t")
+  # features built on the simulation's table given as a path (norm_features() was built on the same table, given in R)
+  fe = norm_features()
+  fe$centromeres = normalizePath(cen)
+  frds = file.path(tempdir(), "callscn_cli_pre_features.rds")
+  saveRDS(fe, frds)
+  rp = file.path(tempdir(), "callscn_cli_pre")
+  unlink(rp, recursive = TRUE)
+  owd = setwd(tempdir())
+  log = tryCatch(run("call_scn.R", "--dir", d, "--out", rp, "--features", basename(frds), "--no-embedding", "--cores", "1"),
+                 finally = setwd(owd))
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  nt = readLines(file.path(rp, "NOTES.md"))
+  expect_true(paste0("- features: ", normalizePath(frds)) %in% nt, info = paste(nt, collapse = "\n"))   # absolute, given relative
+  expect_true(paste0("- centromeres: ", normalizePath(cen)) %in% nt, info = paste(nt, collapse = "\n"))
+  expect_identical(nt[grep("^- features: ", nt) + 1L], paste0("- features_file: ", stamp_of(frds)))   # the file's stamp
+  cells = fread(file.path(rp, "cells.tsv"))$cell[c(1, 50, 100)]
+  cl = shQuote(paste(cells, collapse = ";"))
+  # no flags: the features the run used, not a recompute
+  po = file.path(tempdir(), "callscn_cli_pre_plots")
+  unlink(po, recursive = TRUE)
+  log = run("plot_cells.R", "--run", rp, "--out", po, "--cells", cl, "--cores", "1", "--per-page", "2", "--save-tracks")
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl(paste0("reading the run's features ", normalizePath(frds), " (the `features:` line of NOTES.md)"), log, fixed = TRUE)),
+              info = paste(log, collapse = "\n"))
+  expect_false(any(grepl("cell_features", log, fixed = TRUE)))
+  expect_equal(readRDS(file.path(po, "tracks.rds")), cell_tracks(fe, read_lasco(rp), cells = cells))
+  # copies of the run with another features file and stamp (NULL: no `features_file:` line, as in runs written before
+  # it was recorded), with or without the centromeres line
+  ro_pre = function(name, features, stamp, drop_cen = FALSE) {
+    dd = file.path(tempdir(), name)
+    unlink(dd, recursive = TRUE); dir.create(dd)
+    file.copy(list.files(rp, full.names = TRUE), dd)
+    x = sub("^- features: .*$", paste0("- features: ", features), nt)
+    x = if (is.null(stamp)) grep("^- features_file: ", x, value = TRUE, invert = TRUE) else sub("^- features_file: .*$", paste0("- features_file: ", stamp), x)
+    if (drop_cen) x = grep("^- centromeres: ", x, value = TRUE, invert = TRUE)
+    writeLines(x, file.path(dd, "NOTES.md"))
+    dd
+  }
+  # the file changed since the run (here only its modification time): recomputed, not read
+  f2 = file.path(tempdir(), "callscn_cli_pre_features2.rds")
+  file.copy(frds, f2, overwrite = TRUE)
+  s2 = stamp_of(f2)
+  rc = ro_pre("callscn_cli_pre_changed", f2, s2)
+  Sys.setFileTime(f2, file.info(f2)$mtime - 3600)
+  log = run("plot_cells.R", "--run", rc, "--out", file.path(tempdir(), "callscn_cli_pre_plots_changed"), "--cells", cl, "--cores", "1")
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl(sprintf("the run's features %s changed since the run (recorded: %s; found: %s): recomputing", f2, s2, stamp_of(f2)),
+                        log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  expect_false(any(grepl("reading the run's features", log, fixed = TRUE)))
+  expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE)))
+  # no `features_file:` line and a relative `features:` path (runs written before this change): recomputed, not read,
+  # even where the relative path names a features file
+  rn = ro_pre("callscn_cli_pre_nostamp", basename(frds), NULL)
+  owd = setwd(tempdir())
+  log = tryCatch(run("plot_cells.R", "--run", rn, "--out", file.path(tempdir(), "callscn_cli_pre_plots_nostamp"), "--cells", cl, "--cores", "1"),
+                 finally = setwd(owd))
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl(paste0("NOTES.md has no `features_file:` line (a run written before lasco recorded it) to check the run's features ",
+                               basename(frds), " against: recomputing"), log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  expect_false(any(grepl("reading the run's features", log, fixed = TRUE)))
+  expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE)))
+  gone = file.path(tempdir(), "no_such_recorded_features.rds")
+  rg = ro_pre("callscn_cli_pre_gone", gone, stamp_of(frds))
+  log = run("plot_cells.R", "--run", rg, "--out", file.path(tempdir(), "callscn_cli_pre_plots_gone"), "--cells", cl, "--cores", "1")
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl(paste0("the run's features ", gone, " (the `features:` line of NOTES.md) are gone: recomputing"), log, fixed = TRUE)),
+              info = paste(log, collapse = "\n"))
+  expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE)))
+  expect_true(any(grepl(paste0("centromeres ", normalizePath(cen)), log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  # not an scn_features object, and no centromeres line (features built before lasco recorded their table): hg38, said so
+  not_feat = file.path(tempdir(), "callscn_cli_pre_not_features.rds")
+  saveRDS(list(a = 1), not_feat)
+  ru = ro_pre("callscn_cli_pre_unusable", not_feat, stamp_of(not_feat), drop_cen = TRUE)
+  log = run("plot_cells.R", "--run", ru, "--out", file.path(tempdir(), "callscn_cli_pre_plots_unusable"), "--cells", cl, "--cores", "1")
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl(paste0("the run's features ", not_feat, " are not usable (not an scn_features object): recomputing"), log, fixed = TRUE)),
+              info = paste(log, collapse = "\n"))
+  expect_true(any(grepl("the centromere table of the run's precomputed features is not recorded", log, fixed = TRUE)),
+              info = paste(log, collapse = "\n"))
+  expect_true(any(grepl("centromeres hg38 (package)", log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  # other unusable files, each with a matching stamp so the usability check is reached
+  not_rds = file.path(tempdir(), "callscn_cli_pre_not_rds.rds")
+  writeLines("not an rds", not_rds)
+  fv = fe
+  fv$votes = NULL
+  no_votes = file.path(tempdir(), "callscn_cli_pre_no_votes.rds")
+  saveRDS(fv, no_votes)
+  fo = fe
+  colnames(fo$win$x) = paste0("other_", colnames(fo$win$x))
+  other_cells = file.path(tempdir(), "callscn_cli_pre_other_cells.rds")
+  saveRDS(fo, other_cells)
+  rm(fv, fo)
+  for (k in list(list(not_rds, "not an .rds file"), list(no_votes, "no `win`, `votes` or `atoms`, which cell_tracks() needs"),
+                 list(other_cells, "none of the run's cells"))) {
+    rk = ro_pre(paste0("callscn_cli_pre_", basename(tools::file_path_sans_ext(k[[1]]))), k[[1]], stamp_of(k[[1]]))
+    log = run("plot_cells.R", "--run", rk, "--out", paste0(rk, "_plots"), "--cells", cl, "--cores", "1")
+    expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+    expect_true(any(grepl(sprintf("the run's features %s are not usable (%s): recomputing", k[[1]], k[[2]]), log, fixed = TRUE)),
+                info = paste(log, collapse = "\n"))
+    expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE)), info = k[[2]])
+  }
+  # --sex or --centromeres alone on the run with its usable features: recomputed, not read, with the given sex or table
+  cen2 = file.path(tempdir(), "cli_centromeres_given.tsv")
+  file.copy(cen, cen2, overwrite = TRUE)
+  for (k in list(c("--sex", "female", "sex female, "), c("--centromeres", cen2, paste0("centromeres ", cen2)))) {
+    log = run("plot_cells.R", "--run", rp, k[1], k[2], "--out", file.path(tempdir(), paste0("callscn_cli_pre_plots", sub("^-+", "_", k[1]))),
+              "--cells", cl, "--cores", "1")
+    expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+    expect_true(any(grepl(paste0("--dir, --sex or --centromeres given: recomputing the feature step, not reading the run's features ",
+                                 normalizePath(frds)), log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+    expect_false(any(grepl(paste0("reading the run's features ", normalizePath(frds), " (the"), log, fixed = TRUE)), info = k[1])
+    expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE) & grepl(k[3], log, fixed = TRUE)),
+                info = paste(log, collapse = "\n"))
+  }
+  # --dir (also --sex, --centromeres) asks for the recompute: the recorded features are not read
+  log = run("plot_cells.R", "--run", rp, "--dir", file.path(tempdir(), "no_such_extraction"), "--out", file.path(tempdir(), "callscn_cli_pre_plots_dir"))
+  expect_false(is.null(attr(log, "status")))
+  expect_true(any(grepl("--dir, --sex or --centromeres given: recomputing the feature step", log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl("no extraction directory: give --dir", log, fixed = TRUE)))
 })

@@ -111,7 +111,8 @@ chromosome-scale phasing (read-based blocks, oriented per clone, are preferable 
 \item{...}{extra arguments for \code{\link[=cell_features]{cell_features()}} (e.g. \code{centromeres}, \code{classes}, \code{qc})}
 }
 \value{
-\code{lasco} with \code{features} (the long table), \code{feature_info} (path, cells, phasing, phasing_chrom (the
+\code{lasco} with \code{features} (the long table), \code{feature_info} (path, file (size and modification time of a features
+.rds, as in the \verb{features_file:} run note), cells, phasing, phasing_chrom (the
 per-chromosome phasing regimes, \code{\link[=phasing_by_chrom]{phasing_by_chrom()}}), notes; tumour mode with a phase-set cap: \code{phase_span}, a
 list of the span, the value asked for (\code{requested}: \code{"auto"} or the number), the capped chromosomes (\code{chroms}; NULL
 = all) and the regime and orientation before and after the cap, which \code{\link[=cell_tracks]{cell_tracks()}} reads), \code{scores}
