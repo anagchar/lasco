@@ -1,12 +1,14 @@
 # lasco (development version)
 
-* `plot_cells.R` on a run made on precomputed features (`call_scn.R --features`) reads those features again (the
-  `features:` line of the run's `NOTES.md`; the log names the file) instead of recomputing the feature step with the
-  hg38 arms. A file that is gone or not usable, or `--dir`, `--sex` or `--centromeres`, gives the recompute as before.
-  `cell_features()` records its centromere table in the features (element `centromeres`: the absolute path, or
-  `"table"`; absent for the hg38 default) and `call_scn()` writes its `centromeres:` note from it, for precomputed
-  features too, and the `features:` path as an absolute path. A recompute for a run on features built before this
-  change uses hg38 and says so. Calls are unchanged.
+* `plot_cells.R` on a run made on a features .rds (`call_scn.R --features`) reads that file again (the `features:`
+  line of the run's `NOTES.md`; the log names the file) instead of recomputing the feature step with the hg38 arms,
+  when the file is unchanged since the run: `call_scn()` now records its size and modification time in a
+  `features_file:` run note, and the `features:` path as an absolute path. A file that changed, is gone or is not
+  usable, a run without the `features_file:` line (every run written before this change), and `--dir`, `--sex` or
+  `--centromeres` give the recompute as before. `cell_features()` records its centromere table in the features
+  (element `centromeres`: the absolute path, or `"table"`; absent for the hg38 default) and `call_scn()` writes its
+  `centromeres:` note from it, for precomputed features too. A recompute for a run on features that record no table
+  uses hg38 and says so. Calls are unchanged.
 * Documentation: the name is spelled out as LASCO, **L**ong-read **A**llele-specific **S**ingle-cell **CO**py
   number, in the README, the package help page, `DESCRIPTION`, the getting-started vignette and the extractor README.
 * `plot_cells.R --centromeres <tsv>`: the centromere table of the recomputed feature step. Without it the script

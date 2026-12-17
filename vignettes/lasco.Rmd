@@ -164,8 +164,11 @@ call_scn.R --help
 Both routes write the same files, which read back with `read_lasco()`. `plot_cells.R` also works on a run written
 from R: it takes the extraction directory, the sex and the centromere table from the `dir:`, `sex:` and `centromeres:`
 lines of the run's `NOTES.md`, which `call_scn()` records and `write_lasco()` writes (a centromere table given in R
-as a table, not a path, is passed with `--centromeres`); a run made on precomputed features reads them again from
-the path of its `features:` line. So you can switch from the command line to R at any step.
+as a table, not a path, is passed with `--centromeres`). A run given the path of a features .rds reads that file
+again (its `features:` line), as long as the file is unchanged since the run (size and modification time, the
+`features_file:` line); a run given a features object in R records `features: computed`, and its features are
+recomputed (with `centromeres: table`, give `--centromeres`). So you can switch from the command line to R at any
+step.
 
 ## Parameters
 

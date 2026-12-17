@@ -502,7 +502,8 @@ utils::globalVariables(c("st", "k", "region", "wgn_", "k0_", "n_window_gain", "w
 #'   mode, `mirrored` (a diagnostic orientation) also give a warning and a run note; so does tumour mode on
 #'   chromosome-scale phasing (read-based blocks, oriented per clone, are preferable there)
 #' @param ... extra arguments for [cell_features()] (e.g. `centromeres`, `classes`, `qc`)
-#' @return `lasco` with `features` (the long table), `feature_info` (path, cells, phasing, phasing_chrom (the
+#' @return `lasco` with `features` (the long table), `feature_info` (path, file (size and modification time of a features
+#'   .rds, as in the `features_file:` run note), cells, phasing, phasing_chrom (the
 #'   per-chromosome phasing regimes, [phasing_by_chrom()]), notes; tumour mode with a phase-set cap: `phase_span`, a
 #'   list of the span, the value asked for (`requested`: `"auto"` or the number), the capped chromosomes (`chroms`; NULL
 #'   = all) and the regime and orientation before and after the cap, which [cell_tracks()] reads), `scores`
@@ -588,10 +589,14 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
              sprintf("multiplets: %s", if (is.null(mult)) "none" else sprintf("%d flagged of %d", sum(mult$prob > 0.5), nrow(mult))))
 
   # 1. features
-  feat_path = NULL
+  feat_path = NULL; feat_file = NULL
   feat_computed = is.null(features)
   if (is.character(features)) {
-    feat_path = normalizePath(features, mustWork = FALSE); say("reading features ", features); features = readRDS(features)
+    feat_path = normalizePath(features, mustWork = FALSE); say("reading features ", features)
+    # size and modification time (UTC, seconds) identify the file the run read: plot_cells.R reuses it only when they match
+    fi = file.info(features)
+    feat_file = sprintf("%.0f bytes, modified %s", fi$size, format(fi$mtime, "%F %T", tz = "UTC"))
+    features = readRDS(features)
   }
   if (is.null(features)) {
     say("cell_features (", if (mode == "normal") "celltype" else "model", " depth)")
@@ -905,7 +910,7 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
   res$cells = ct
 
   res$features = long
-  res$feature_info = list(path = feat_path, cells = ftab, phasing = features$phasing, phasing_chrom = features$phasing_chrom,
+  res$feature_info = list(path = feat_path, file = feat_file, cells = ftab, phasing = features$phasing, phasing_chrom = features$phasing_chrom,
                           notes = features$notes, use = features$use)
   if (!is.null(span_info)) res$feature_info$phase_span = span_info     # the applied cap (cell_tracks() reads it)
   # parameters of the run: the caller's own record (tumour: + the full `tumour` options) over the input parameters,
@@ -925,6 +930,7 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
                 sprintf("lasco %s from %s; git %s", as.character(utils::packageVersion("lasco")),
                         tryCatch(find.package("lasco"), error = function(e) "?"), git_rev()),
                 if (!is.null(feat_path)) sprintf("features: %s", feat_path) else "features: computed",
+                if (!is.null(feat_file)) sprintf("features_file: %s", feat_file),
                 inputs, hap_note)
   res$run = list(mode = mode, minutes = mins(), host = host, time = Sys.time(), git = git_rev(), inputs = inputs)
   say(sprintf("done (%.1f min)", mins()))

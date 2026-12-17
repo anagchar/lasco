@@ -324,6 +324,11 @@ test_that("call_scn records the centromere table of precomputed features and the
                finally = setwd(owd))
   expect_true(paste0("features: ", normalizePath(frds)) %in% r$notes, info = paste(r$notes, collapse = "\n"))
   expect_identical(r$feature_info$path, normalizePath(frds))
+  # the stamp of the file read (size, modification time in UTC to the second), the note after the `features:` one
+  fi = file.info(frds)
+  stamp = sprintf("%.0f bytes, modified %s", fi$size, format(fi$mtime, "%F %T", tz = "UTC"))
+  expect_identical(r$notes[grep("^features: ", r$notes) + 1L], paste0("features_file: ", stamp))
+  expect_identical(r$feature_info$file, stamp)
   # the note of the features' table, in the place of the note of a computed feature step (after the multiplets)
   k = grep("^centromeres: ", r$notes)
   expect_identical(r$notes[k], paste0("centromeres: ", fe$centromeres))
@@ -332,6 +337,10 @@ test_that("call_scn records the centromere table of precomputed features and the
   # features built on a table given in R
   r2 = call_scn(sim_dir("sim_norm_f"), "normal", features = norm_features(), embedding = FALSE, keep_scores = FALSE, verbose = FALSE)
   expect_true("centromeres: table" %in% r2$notes, info = paste(r2$notes, collapse = "\n"))
+  # a features object: no file, so no stamp
+  expect_true("features: computed" %in% r2$notes)
+  expect_false(any(grepl("^features_file:", r2$notes)))
+  expect_null(r2$feature_info$file)
 })
 
 test_that("call_scn with mask_f0 runs the bias mask pass and records it; depth is untouched", {
@@ -1458,14 +1467,15 @@ test_that("plot_cells.R plots a call_scn.R output end to end and re-plots its sa
   }
 })
 
-test_that("plot_cells.R on a call_scn.R --features run reads the recorded features; gone or unusable, it recomputes with the recorded table", {
+test_that("plot_cells.R on a call_scn.R --features run reads the recorded features when unchanged; else it recomputes with the recorded table", {
   skip_if_not(testthat::is_checking() || isTRUE(as.logical(Sys.getenv("LASCO_TEST_CLI", "FALSE"))))
-  skip_on_cran()                                       # ~1 min of Rscript runs
+  skip_on_cran()                                       # ~2 min of Rscript runs
   skip_if_not_installed("ggplot2")
   skip_if_not_installed("patchwork")
   rs = file.path(R.home("bin"), "Rscript")
   run = function(script, ...) suppressWarnings(system2(rs, c(system.file("scripts", script, package = "lasco"), ...),
                                                        stdout = TRUE, stderr = TRUE))
+  stamp_of = function(f) { fi = file.info(f); sprintf("%.0f bytes, modified %s", fi$size, format(fi$mtime, "%F %T", tz = "UTC")) }
   d = sim_dir("sim_norm_f")
   cen = file.path(tempdir(), "cli_centromeres.tsv")
   fwrite(cs_centromeres(sim_norm_f$scn$bins), cen, sep = "\t")
@@ -1483,6 +1493,7 @@ test_that("plot_cells.R on a call_scn.R --features run reads the recorded featur
   nt = readLines(file.path(rp, "NOTES.md"))
   expect_true(paste0("- features: ", normalizePath(frds)) %in% nt, info = paste(nt, collapse = "\n"))   # absolute, given relative
   expect_true(paste0("- centromeres: ", normalizePath(cen)) %in% nt, info = paste(nt, collapse = "\n"))
+  expect_identical(nt[grep("^- features: ", nt) + 1L], paste0("- features_file: ", stamp_of(frds)))   # the file's stamp
   cells = fread(file.path(rp, "cells.tsv"))$cell[c(1, 50, 100)]
   cl = shQuote(paste(cells, collapse = ";"))
   # no flags: the features the run used, not a recompute
@@ -1494,18 +1505,43 @@ test_that("plot_cells.R on a call_scn.R --features run reads the recorded featur
               info = paste(log, collapse = "\n"))
   expect_false(any(grepl("cell_features", log, fixed = TRUE)))
   expect_equal(readRDS(file.path(po, "tracks.rds")), cell_tracks(fe, read_lasco(rp), cells = cells))
-  # copies of the run whose features file is gone or not usable, with or without the centromeres line
-  ro_pre = function(name, features, drop_cen = FALSE) {
+  # copies of the run with another features file and stamp (NULL: no `features_file:` line, as in runs written before
+  # it was recorded), with or without the centromeres line
+  ro_pre = function(name, features, stamp, drop_cen = FALSE) {
     dd = file.path(tempdir(), name)
     unlink(dd, recursive = TRUE); dir.create(dd)
     file.copy(list.files(rp, full.names = TRUE), dd)
     x = sub("^- features: .*$", paste0("- features: ", features), nt)
+    x = if (is.null(stamp)) grep("^- features_file: ", x, value = TRUE, invert = TRUE) else sub("^- features_file: .*$", paste0("- features_file: ", stamp), x)
     if (drop_cen) x = grep("^- centromeres: ", x, value = TRUE, invert = TRUE)
     writeLines(x, file.path(dd, "NOTES.md"))
     dd
   }
+  # the file changed since the run (here only its modification time): recomputed, not read
+  f2 = file.path(tempdir(), "callscn_cli_pre_features2.rds")
+  file.copy(frds, f2, overwrite = TRUE)
+  s2 = stamp_of(f2)
+  rc = ro_pre("callscn_cli_pre_changed", f2, s2)
+  Sys.setFileTime(f2, file.info(f2)$mtime - 3600)
+  log = run("plot_cells.R", "--run", rc, "--out", file.path(tempdir(), "callscn_cli_pre_plots_changed"), "--cells", cl, "--cores", "1")
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl(sprintf("the run's features %s changed since the run (recorded: %s; found: %s): recomputing", f2, s2, stamp_of(f2)),
+                        log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  expect_false(any(grepl("reading the run's features", log, fixed = TRUE)))
+  expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE)))
+  # no `features_file:` line and a relative `features:` path (runs written before this change): recomputed, not read,
+  # even where the relative path names a features file
+  rn = ro_pre("callscn_cli_pre_nostamp", basename(frds), NULL)
+  owd = setwd(tempdir())
+  log = tryCatch(run("plot_cells.R", "--run", rn, "--out", file.path(tempdir(), "callscn_cli_pre_plots_nostamp"), "--cells", cl, "--cores", "1"),
+                 finally = setwd(owd))
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(any(grepl(paste0("NOTES.md has no `features_file:` line (a run written before lasco recorded it) to check the run's features ",
+                               basename(frds), " against: recomputing"), log, fixed = TRUE)), info = paste(log, collapse = "\n"))
+  expect_false(any(grepl("reading the run's features", log, fixed = TRUE)))
+  expect_true(any(grepl("cell_features (celltype depth) on ", log, fixed = TRUE)))
   gone = file.path(tempdir(), "no_such_recorded_features.rds")
-  rg = ro_pre("callscn_cli_pre_gone", gone)
+  rg = ro_pre("callscn_cli_pre_gone", gone, stamp_of(frds))
   log = run("plot_cells.R", "--run", rg, "--out", file.path(tempdir(), "callscn_cli_pre_plots_gone"), "--cells", cl, "--cores", "1")
   expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
   expect_true(any(grepl(paste0("the run's features ", gone, " (the `features:` line of NOTES.md) are gone: recomputing"), log, fixed = TRUE)),
@@ -1515,7 +1551,7 @@ test_that("plot_cells.R on a call_scn.R --features run reads the recorded featur
   # not an scn_features object, and no centromeres line (features built before lasco recorded their table): hg38, said so
   not_feat = file.path(tempdir(), "callscn_cli_pre_not_features.rds")
   saveRDS(list(a = 1), not_feat)
-  ru = ro_pre("callscn_cli_pre_unusable", not_feat, drop_cen = TRUE)
+  ru = ro_pre("callscn_cli_pre_unusable", not_feat, stamp_of(not_feat), drop_cen = TRUE)
   log = run("plot_cells.R", "--run", ru, "--out", file.path(tempdir(), "callscn_cli_pre_plots_unusable"), "--cells", cl, "--cores", "1")
   expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
   expect_true(any(grepl(paste0("the run's features ", not_feat, " are not usable (not an scn_features object): recomputing"), log, fixed = TRUE)),
