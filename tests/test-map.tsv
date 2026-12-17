@@ -85,6 +85,7 @@ R/bins.R	bin_filter	window-gain
 R/bins.R	bin_filter	window-gain-tier2
 R/bins.R	hg38_centromeres	bins
 R/bins.R	hg38_centromeres	call-scn
+R/bins.R	hg38_centromeres	features
 R/bins.R	make_bins	allelic
 R/bins.R	make_bins	bins
 R/bins.R	make_bins	call-scn
