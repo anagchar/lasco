@@ -1036,8 +1036,11 @@ utils::globalVariables("part")
 #' Flat tables: `cells.tsv` (cell, qc, stratum, fold, null_cell, n_calls, n_events, clone / posterior /
 #' doublet_like / ref_pool when present), `calls.tsv` (cell- and clone-level calls: called rows in normal mode,
 #' all inherited / confirmed rows in tumour mode), `pooled_calls.tsv` (called pool rows), `events.tsv`,
-#' `thresholds.tsv`, `null_fit.tsv` (depth t rows + rho; tumour mode also the confirmation null: `depth_t_confirm` rows,
-#' always the input depth t, and `allelic_rho_confirm`, refitted on the reference pool with `ref_null = "rho"`), `false_calls.tsv` + `false_events.tsv` + `expected_false.tsv`
+#' `thresholds.tsv`, `null_fit.tsv` (depth t rows + rho; normal mode with the windowed allele term also
+#' `allelic_rho_window`; tumour mode also `reference_thr`, the threshold of [clean_reference()], and the confirmation
+#' null: `depth_t_confirm` rows, always the input depth t, and `allelic_rho_confirm`, refitted on the reference pool
+#' with `ref_null = "rho"` and at least `min_ref` pool cells, else the input rho), `false_calls.tsv` +
+#' `false_events.tsv` + `expected_false.tsv`
 #' (normal mode; [event_fdr()]), `null_selection_check.tsv` (normal mode with `call_scn(null_check = TRUE)`),
 #' tumour mode: `clones.tsv`, `assignments.tsv`, `clone_segments.tsv`, `clone_profiles.tsv.gz`,
 #' `reference_pool.txt`; `regions.tsv`; `result.rds` (the object without scores and features), `params.yaml` (normal

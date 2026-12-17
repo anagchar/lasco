@@ -1,5 +1,11 @@
 # lasco (development version)
 
+* Documentation: `vignette("lasco-outputs")` explains the output columns that were only listed or not named: a
+  per-cell table for `cells.tsv`, the pool-row columns (`n`, `s_comb`, `s_loo`, `s_comb_llr`) and `fold` / `f_state`
+  of the calls, the feature and score columns of `features.tsv.gz` / `scores.tsv.gz`, `hstratum`, the depth null
+  columns of `null_fit.tsv`, `clone_profiles.tsv.gz`, an `assignments.tsv` table, every column of
+  `cdna_support.tsv`, and `summary.tsv`. `events.tsv` merges nested, not overlapping, regions (the text said
+  overlapping). `?write_lasco` names every row kind of `null_fit.tsv`. No change to the results.
 * `parse_region()` reads each coordinate as a whole non-negative number: plain digits, digits with thousands commas
   or scientific notation (`chr20:28e6-` is 28,000,000, `chr1:0-1.22e+08` ends at 122,000,000). Before, it dropped
   every character but the digits, so these read as 286 and 12208, and `chr1:5Mb-` as 5, without a word. A string that
