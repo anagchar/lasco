@@ -88,7 +88,9 @@ the votes' cell index), \code{votes}, \code{atoms}, \code{win} (\code{\link[=win
 (\code{detected}, \code{orientation}), \code{phasing_chrom} (the per-chromosome regimes, \code{\link[=phasing_by_chrom]{phasing_by_chrom()}}; the notes name
 chromosomes whose regime differs from \code{detected}), \code{win_allelic} (the windowed allele term, when computed: \code{rho},
 \code{f_grid}, \code{windows}, \code{note}, and \code{f_gain} with \code{params$win_f_gain} (by default 2/3, 3/4, 0.8), whose columns
-\verb{wag_f<fff>} are then in \code{long}), \code{use_y} (the chrY bins of the one-copy model; absent without it)
+\verb{wag_f<fff>} are then in \code{long}), \code{use_y} (the chrY bins of the one-copy model; absent without it),
+\code{centromeres} (the centromere table the features were built on: its absolute path when \code{centromeres} is a path,
+\code{"table"} when it is a table; absent for the hg38 default, as in features built before this element existed)
 }
 \description{
 Reads an extraction directory, applies the cell QC (\code{\link[=cell_qc]{cell_qc()}}; with a \code{qc_pass} column of \code{cell_meta} a cell must

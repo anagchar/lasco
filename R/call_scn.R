@@ -586,17 +586,13 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
              sprintf("cells: %s", if (is.null(cells)) "QC pass" else length(cells)),
              sprintf("sex: %s", sex %||% "from cells"), sprintf("null_cells: %s", if (is.null(nc_cells)) nc_mode else sprintf("given (%d)", length(nc_cells))),
              sprintf("multiplets: %s", if (is.null(mult)) "none" else sprintf("%d flagged of %d", sum(mult$prob > 0.5), nrow(mult))))
-  # the centromere table of the feature step, under the name cell_features() resolves (also an abbreviated one)
-  dl = list(...)
-  k = which(names(formals(cell_features))[pmatch(names(dl) %||% character(), names(formals(cell_features)))] %in% "centromeres")
-  cen_in = if (is.null(features) && length(k)) dl[[k[1]]]
-  if (!is.null(cen_in))
-    inputs = c(inputs, sprintf("centromeres: %s", if (is.character(cen_in) && length(cen_in) == 1) normalizePath(cen_in, mustWork = FALSE) else "table"))
 
   # 1. features
   feat_path = NULL
   feat_computed = is.null(features)
-  if (is.character(features)) { feat_path = features; say("reading features ", features); features = readRDS(features) }
+  if (is.character(features)) {
+    feat_path = normalizePath(features, mustWork = FALSE); say("reading features ", features); features = readRDS(features)
+  }
   if (is.null(features)) {
     say("cell_features (", if (mode == "normal") "celltype" else "model", " depth)")
     if (mode == "normal") {
@@ -647,6 +643,9 @@ call_scn = function(dir, mode = c("normal", "tumour"), cell_meta = NULL, cells =
               call. = FALSE)
     if (!is.null(cells) && mode == "normal") features = subset_features(features, cells)
   }
+  # the centromere table the features were built on (cell_features(); absent for the hg38 default and older features)
+  cen_f = if (is.list(features)) features[["centromeres"]]
+  if (is.character(cen_f) && length(cen_f) == 1 && !is.na(cen_f)) inputs = c(inputs, sprintf("centromeres: %s", cen_f))
   if (feat_computed) cap = resolve_phase_span(span_req, mode, features)
   span_note = NULL; span_info = NULL
   if (mode == "normal" && is.numeric(span_req) && length(span_req) == 1L && is.finite(span_req)) {
