@@ -47,7 +47,7 @@ both). `read_lasco(out)` reads a written run back. The rules behind the columns 
 | `qc` | the cell passes `cell_qc()` (with `cells` given, the cells are called without QC, so `qc` can be FALSE) |
 | `n_frag`, `stratum` | clean fragments (`n_clean`, else `n_pass`, else `n_frag` of the cell QC table, or `n_frag` of `cell_meta`) and the depth stratum they give (`<20k`, `20-50k`, `>=50k`) |
 | `cell_type` | the cell type (`cell_meta`, or the cell table of the extraction) |
-| `fold` | normal mode: the cell's cross-validation fold (1 to `n_folds`, 4 by default). Its rows are thresholded with the thresholds of that `fold` in `thresholds.tsv`, trained on the null rows of the other folds. Empty in tumour mode |
+| `fold` | normal mode: the cell's cross-validation fold: the `fold` column of `cell_meta` when it has one for every cell, else assigned (1 to `n_folds`, 4 by default). Its rows are thresholded with the thresholds of that `fold` in `thresholds.tsv`, trained on the null rows of the other folds. Tumour mode: the `cell_meta` fold (NA without one) |
 | `null_cell` | normal mode: a null cell (selected, or given with `null_cells`): its null rows train the thresholds. Tumour mode: one of the given `null_cells`, else flagged `flat` in `cell_meta` |
 | `n_calls`, `n_events` | the cell's reportable called cell-level rows and its cell-level events |
 | `multiplet` | normal mode always; tumour mode when `multiplets` are given: the cells above its `multiplet_prob` |
@@ -132,7 +132,7 @@ largest called region, ties to the higher score; it gives `start` and `end`), `s
 
 The features table (`features.tsv.gz`) repeats these per cell, with the cell's `stratum`, `n_frag`, `cell_type` and
 the feature step's `group`, `fold` and `null_cell` (the `cell_meta` columns `group`, `fold` and `flat`; NA without
-them, the caller's folds and null cells are in the scores), and:
+them; the folds the caller assigned and its null cells are in the scores), and:
 
 | column | meaning |
 |---|---|
