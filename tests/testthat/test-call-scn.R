@@ -833,7 +833,8 @@ test_that("call_scn: a malformed event string stops before the feature step read
   for (ev in list(c(g20 = "chr20:28e6-"), data.table(region = "x", chrom = "chr1", start = 5, end = 1))) {
     err = tryCatch(suppressWarnings({call_scn(nodir, "normal", sex = "female", events = ev, embedding = FALSE, verbose = FALSE)
                                      "no error"}), error = conditionMessage)
-    expect_false(identical(err, "no error") || grepl("parse_region", err), info = err)
+    expect_match(err, "no bins file", fixed = TRUE)
+    expect_match(err, "no_such_extraction", fixed = TRUE)
   }
 })
 
