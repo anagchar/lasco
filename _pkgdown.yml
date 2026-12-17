@@ -12,6 +12,11 @@ articles:
     contents:
       - lasco-inputs
       - lasco-outputs
+  - title: Background
+    navbar: Background
+    contents:
+      - lasco-phasing
+      - lasco-calling-details
 reference:
   - title: Pipeline
     desc: >

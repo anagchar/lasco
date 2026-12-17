@@ -272,6 +272,53 @@ test_that("write_lasco writes every file, read_lasco round-trips, lasco_summary 
   expect_false(file.exists(file.path(out, "null_selection_check.tsv")))
 })
 
+test_that("read_lasco: data.tables kept as attributes are restored too", {
+  inner = data.table(z = 1:2)
+  obj = structure(list(null_check = data.table(y = 1:3), notes = structure(list(n = 1), tab = data.table(w = 1))),
+                  class = "lasco")
+  setattr(obj$null_check, "halves", inner)
+  out = file.path(tempdir(), "callscn_out_selfref_attr")
+  dir.create(out, showWarnings = FALSE)
+  saveRDS(obj, file.path(out, "result.rds"))
+  back = read_lasco(out)
+  expect_s3_class(back, "lasco")
+  expect_identical(names(back), names(obj))
+  add_col = function(d) d[, tmp_selfref := 1L]
+  for (d in list(back$null_check, attr(back$null_check, "halves"), attr(back$notes, "tab"))) {
+    expect_gt(truelength(d), 0)
+    add_col(d)
+    expect_true("tmp_selfref" %in% names(d))
+  }
+  expect_true(identical(attr(read_lasco(out)$null_check, "halves"), inner))
+})
+
+test_that("read_lasco: the data.tables read back are identical to the written ones and take := by reference", {
+  res = norm_result()
+  out = file.path(tempdir(), "callscn_out_selfref")
+  unlink(out, recursive = TRUE)
+  write_lasco(res, out)
+  back = read_lasco(out)
+  # identical(), not expect_identical(): waldo does not compare the .internal.selfref attribute
+  expect_true(identical(back$calls, res$calls))
+  add_col = function(d) d[, tmp_selfref := 1L]
+  dt_paths = function(x, path = character()) {
+    if (is.data.table(x)) return(list(path))
+    if (!is.list(x) || is.data.frame(x)) return(list())
+    do.call(c, lapply(names(x), function(n) dt_paths(x[[n]], c(path, n))))
+  }
+  paths = dt_paths(unclass(back))
+  expect_true(all(c("cells", "calls", "events", "thresholds", "regions") %in% vapply(paths, `[`, "", 1)))
+  expect_true(any(lengths(paths) > 1))
+  for (p in paths) {
+    lab = paste(p, collapse = "$")
+    d = back[[p]]
+    expect_true(identical(d, res[[p]]), label = lab)
+    expect_true(truelength(d) > 0, label = lab)
+    expect_no_warning(add_col(d))
+    expect_true("tmp_selfref" %in% names(d), label = lab)
+  }
+})
+
 test_that("call_scn takes precomputed features, explicit null cells and multiplets", {
   res = norm_result()
   fe = list(long = copy(res$features), regions = res$regions, cells = res$feature_info$cells, use = res$feature_info$use,

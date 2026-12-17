@@ -103,7 +103,7 @@ parameters of earlier versions: \code{params$win_f_gain = numeric()} and \code{l
 "block", "loo" or "mirrored"; both modes; ignored with precomputed \code{features}). Normal mode with \code{loo} on
 block phasing (read-backed blocks without a population phase) gives a warning and a run note: it aligns allelic
 bias shared by all cells (false per-cell events) and cannot show allelic events carried by few cells, so
-chromosome-scale phasing is recommended (\verb{lasco hybrid-phase}; \code{vignette("lasco-inputs")} for its
+chromosome-scale phasing is recommended (\verb{lasco hybrid-phase}; \code{vignette("lasco-phasing")} for its
 limits). \code{chromosome} on block phasing (overall, or on a chromosome with votes) and, in normal
 mode, \code{mirrored} (a diagnostic orientation) also give a warning and a run note; so does tumour mode on
 chromosome-scale phasing (read-based blocks, oriented per clone, are preferable there)}
@@ -147,7 +147,7 @@ phase sets. This applies to computed and precomputed \code{features} alike (with
 for this re-orientation, and the orientation is the one the features record, or \code{auto} when that is what \code{auto}
 gives for their regime); the features object given is not changed and the capped votes are not stored. The cap is
 for a chromosome-scale (hybrid) phase in tumour mode, whose population phase has switch errors that make clone
-discovery collapse; see \code{vignette("lasco-inputs")}. The run notes give the span, the chromosomes (with
+discovery collapse; see \code{vignette("lasco-phasing")}. The run notes give the span, the chromosomes (with
 \code{"auto"}) and the regime before and after the cap; normal mode ignores \code{phase_span} (an explicit number with a run
 note).
 }

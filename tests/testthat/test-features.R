@@ -369,7 +369,7 @@ test_that("cell_features on an imperfect hybrid: switch errors stay in the merge
   # sim_norm_f is a perfect hybrid (one anchored phase set per chromosome). A switch error of the population phase
   # flips a stretch of the merged phase set: here chr1 6-12 Mb, a quarter of the p arm (0-24 Mb) that carries the
   # private 1:0 loss. Detection and orientation do not see it; the votes are summed as they are, so the carriers'
-  # oriented fraction moves towards 0.5 (what vignette("lasco-inputs") describes under Limits).
+  # oriented fraction moves towards 0.5 (what vignette("lasco-phasing") describes under Limits).
   s = sim_norm_f
   ev = data.table(region = "loh2", chrom = "chr2", start = 20e6, end = 40e6)
   args = list(method = "celltype", sex = "female", events = ev, classes = c("arm", "chrom", "10Mb"))
