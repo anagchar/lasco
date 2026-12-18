@@ -384,12 +384,12 @@ param_grid = function(g, B, normalise = TRUE) {
   gp
 }
 
-# state grid of a clone baseline B != 2: every nA >= nB up to max(max_cn, 2 B + 1) copies (max_cn: the tumour option, passed by
+# state grid of a clone baseline B != 2: every nA >= nB up to max(5, max_cn, 2 B + 1) copies (max_cn: the tumour option, passed by
 # fit_clone_states() / clone_state_grid() from their diploid grid) without the near-balanced
 # imbalanced states (0 < |f - 0.5| < min_df: 3:2 stays, 4:3 / 5:4 go; above a baseline of ~3 they only absorb the
 # orientation bias of the split-half fractions), prior centred on B ([cn_grid()] `baseline`)
 baseline_grid = function(B, lam = 1, min_df = 0.1, max_cn = 5L) {
-  g = cn_grid(max(as.integer(max_cn), as.integer(ceiling(2 * B)) + 1L), baseline = B, lam = lam)
+  g = cn_grid(max(5L, as.integer(max_cn), as.integer(ceiling(2 * B)) + 1L), baseline = B, lam = lam)
   g = g[nA == nB | abs(f - 0.5) >= min_df - 1e-9]
   g[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))]
   g[]

@@ -1007,7 +1007,7 @@ subset_contrast_regions = function(cd, regs) {
 #' a chr21 3:0 / 4:0 LOH-gain subclone inside a 2:1 clone, fitted 3:1). For each clone with >= 2 `min_size`
 #' members and each of its non-neutral segments (ploidy 2, >= `split_min_len`; the copy-neutral 2:0 included), every
 #' member is scored on the discovery halves (`win_disc`, `votes_disc`) under the clone state and under each alternative of
-#' [split_alt_states()] on the clone's state grid (the diploid [cn_grid()] at baseline 2, else the grid of its fitted
+#' [split_alt_states()] on the clone's state grid (the diploid `cn_grid(opts$max_cn)` at baseline 2, else the grid of its fitted
 #' baseline `par$base`, as [fit_clone_states()] uses it). Depth: the cell's segment log2 ratio, centred on the members' median (the clone state; clone
 #' profiles are relative to the clone baseline), in units of its `sd_null` scaled to the half depth and inflated by the
 #' members' own robust spread, t density at `c * log2(cn / cn_state)` (clone c from `par`). Alleles: the cell's votes
@@ -1040,7 +1040,7 @@ subset_contrast_regions = function(cd, regs) {
 #'   its own fit)
 #' @param opts [clone_defaults()], checked as [caller_tumour()] checks them (`min_size`, `split_sep`, `split_max`, `split_cand`, `split_min_len`, `split_min_df`,
 #'   `split_min_excess`, `q`, `n_perm`, `max_cells`, `depth_delta`, `same_dist`, `small_clone`, `size_small`, `min_ref`, `p_switch`,
-#'   `min_win`, `ploidy`, `ploidy_tol`, `min_llr` and the [segment_clone()] rules `min_excess`, `bal_frac`, `min_bal_len`,
+#'   `min_win`, `ploidy`, `ploidy_tol`, `max_cn` (the state grid: `cn_grid(max_cn)` at baseline 2), `min_llr` and the [segment_clone()] rules `min_excess`, `bal_frac`, `min_bal_len`,
 #'   `max_contra`, `gain_support`)
 #' @param params [caller_defaults()] (`sd_floor`, `eps`; and the input null fit when `inp` carries none)
 #' @param seed RNG seed

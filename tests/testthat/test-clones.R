@@ -79,6 +79,7 @@ test_that("cn_grid(8) adds the amplified states of 5 to 8 copies; the tumour gri
   expect_equal(max(lasco:::clone_state_grid(3, tg)$cn), 8L)
   expect_equal(max(lasco:::clone_state_grid(4, tg)$cn), 9L)        # 2 B + 1 above the cap
   expect_equal(max(lasco:::baseline_grid(3)$cn), 7L)
+  expect_equal(max(lasco:::clone_state_grid(1.5, cn_grid(4))$cn), 5L)   # the 5-copy floor of 0.2.1
 })
 
 test_that("clone_ari is 1 for identical partitions and ~0 for unrelated ones", {
