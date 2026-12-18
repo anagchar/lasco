@@ -75,7 +75,9 @@ Clone baseline (\code{ploidy}): \code{"fit"} (default) fits per clone the copy n
 states are absolute copy numbers; a number in [1, 8] fixes B for every clone; \code{2} is the diploid baseline of 0.1.x (a
 near-triploid or whole-genome-doubled clone is then fitted on a compressed scale: 2:2 as 1:1, 2:0 as 1:0).
 \code{ploidy_tol} (log-likelihood per window, finite, >= 0) is the tolerance within which a baseline of half the best one
-(a whole-genome doubling of the same profile) is preferred. Labels stay relative to the diploid normal (2:1 is a gain
+(a whole-genome doubling of the same profile) is preferred. \code{max_cn} (whole number in [5, 20], default 8) is the most
+copies in total of a clone state at baseline 2 (\code{\link[=cn_grid]{cn_grid()}}; a baseline B grid reaches max(\code{max_cn}, 2 B + 1)); 5 gives
+the state grids up to 0.2.1. Labels stay relative to the diploid normal (2:1 is a gain
 at any baseline, 1:1 neutral), so a clone with a baseline above 2 has non-neutral segments, and per-cell calls, over
 most of its genome. \code{clones} reports \code{baseline} and \code{ploidy} (the mean autosomal copy number); the run notes list the
 fitted baselines and name every clone whose depth contrast \code{c} sits at the lower bound of its grid (its states can be

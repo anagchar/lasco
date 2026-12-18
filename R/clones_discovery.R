@@ -1063,7 +1063,7 @@ split_disagree = function(members, segments, par, inp, win_disc, votes_disc, cda
   members = copy(as.data.table(members))[, .(cell, clone = as.character(clone))]
   sg = as.data.table(segments)
   par = as.data.table(par)
-  grid = cn_grid(TUMOUR_MAX_CN)
+  grid = cn_grid(opts$max_cn)
   inp_d = inp; inp_d$win = win_disc %||% inp$win
   vd = votes_disc %||% inp$votes
   win_t = win_test %||% inp$win; votes_t = votes_test %||% inp$votes

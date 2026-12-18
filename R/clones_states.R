@@ -304,7 +304,7 @@ clone_noise = function(p) {
 #'   contrast_floor (the lower bound of `contrast`: a
 #'   clone whose `c` sits there has a poorly determined scale, and its states can be off by one copy))
 #' @export
-fit_clone_states = function(profile, grid = cn_grid(TUMOUR_MAX_CN), contrast = seq(0.6, 1, 0.05), atten = seq(0.6, 1, 0.05),
+fit_clone_states = function(profile, grid = cn_grid(8), contrast = seq(0.6, 1, 0.05), atten = seq(0.6, 1, 0.05),
                             rho = c(0.001, 0.003, 0.01, 0.03), df = 5, eps = 0.02, refine = TRUE, p_switch = 1e-3, min_win = 3,
                             baseline = 2, baselines = c(1.5, 2, 2.5, 3, 3.25, 3.5, 4, 4.5, 5), lam = 1, min_df = 0.1,
                             ploidy_tol = 0.01) {
@@ -336,12 +336,12 @@ fit_clone_states = function(profile, grid = cn_grid(TUMOUR_MAX_CN), contrast = s
   for (k in K) {
     p = copy(P[[k]]$p); ns = P[[k]]$ns
     B = B_of[[k]]
-    g = if (abs(B - 2) < 1e-9) grid else baseline_grid(B, lam, min_df)
+    g = if (abs(B - 2) < 1e-9) grid else baseline_grid(B, lam, min_df, max(grid$cn))
     p[, base := base0_ * B / 2]
     # (c, a, rho) on the parameter grid (the states up to max(5, 2 B + 1) copies), the state emissions on the whole
     # grid at those parameters: the amplified states above it would trade against the depth contrast (a lower c
     # scaled up by more copies), which the states they are there for do not need
-    gp = param_grid(g, B)
+    gp = param_grid(g, B, normalise = abs(B - 2) >= 1e-9)
     best = fit_clone_core(p, gp, contrast, atten, rho, df, eps, refine, p_switch, min_win)
     E = if (nrow(gp) == nrow(g)) best$E else depth_emission(p, g, best$c, df) + allele_emission(p, g, best$a, best$rho, eps)
     lls[[k]] = data.table(clone = k, window = rep(p$window, nrow(g)), chrom = rep(p$chrom, nrow(g)),
@@ -364,24 +364,22 @@ fit_clone_states = function(profile, grid = cn_grid(TUMOUR_MAX_CN), contrast = s
 }
 utils::globalVariables(c("base0_", "B"))
 
-# maximal total copy number of the tumour state grids: the diploid grid cn_grid(TUMOUR_MAX_CN) at baseline 2 and
-# baseline_grid() at other baselines (which reaches 2 B + 1 copies when that is more)
-TUMOUR_MAX_CN = 8L
-
 # the states of a clone grid at baseline B that set the clone parameters (c, a, rho) and the baseline scan: up to
 # max(5, 2 B + 1) copies, the grids of earlier versions (cn_grid() at B = 2; baseline_grid() without its states above
-# that, renormalised, which is the earlier baseline grid's prior up to a constant)
-param_grid = function(g, B) {
+# that). `normalise`: the prior of a normalised (baseline) grid is renormalised over the kept states, which gives the
+# earlier baseline grid exactly, so the baseline scan compares the baselines as before; the diploid cn_grid() prior
+# is not normalised and its first ten states are cn_grid() as it is
+param_grid = function(g, B, normalise = TRUE) {
   gp = g[cn <= max(5L, as.integer(ceiling(2 * B)) + 1L)]
-  if (nrow(gp) < nrow(g) && abs(B - 2) >= 1e-9) gp[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))]
+  if (normalise && nrow(gp) < nrow(g)) gp[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))]
   gp
 }
 
-# state grid of a clone baseline B != 2: every nA >= nB up to max(TUMOUR_MAX_CN, 2 B + 1) copies without the near-balanced
+# state grid of a clone baseline B != 2: every nA >= nB up to max(max_cn, 2 B + 1) copies without the near-balanced
 # imbalanced states (0 < |f - 0.5| < min_df: 3:2 stays, 4:3 / 5:4 go; above a baseline of ~3 they only absorb the
 # orientation bias of the split-half fractions), prior centred on B ([cn_grid()] `baseline`)
-baseline_grid = function(B, lam = 1, min_df = 0.1) {
-  g = cn_grid(max(TUMOUR_MAX_CN, as.integer(ceiling(2 * B)) + 1L), baseline = B, lam = lam)
+baseline_grid = function(B, lam = 1, min_df = 0.1, max_cn = 8L) {
+  g = cn_grid(max(as.integer(max_cn), as.integer(ceiling(2 * B)) + 1L), baseline = B, lam = lam)
   g = g[nA == nB | abs(f - 0.5) >= min_df - 1e-9]
   g[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))]
   g[]
@@ -571,7 +569,7 @@ segment_clone = function(ll, p_switch = 1e-3, min_win = 3, grid = NULL, min_llr 
   if (inherits(ll, "clone_states")) {
     win = ll$windows; par = ll$par; grids = ll$grids %||% list(); grid = grid %||% ll$grid; ll = ll$ll
   }
-  grid = grid %||% cn_grid(TUMOUR_MAX_CN)
+  grid = grid %||% cn_grid(8)
   ll = as.data.table(ll)
   if (!"window" %in% names(ll)) ll[, window := paste0(chrom, ":", format(start, scientific = FALSE, trim = TRUE))]
   if (!"ploidy" %in% names(ll)) ll[, ploidy := 2L]

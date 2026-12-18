@@ -69,7 +69,7 @@ test_that("cn_grid(8) adds the amplified states of 6 to 8 copies; the tumour gri
   expect_true(all(g8[cn > 5, prior] < min(g5[cn > 0, prior])))
   expect_identical(cn_grid(7)$state, g8[cn <= 7, state])
   # the tumour defaults: the diploid grid of fit_clone_states() / clone_state_grid(), and the baseline grids
-  expect_equal(lasco:::TUMOUR_MAX_CN, 8L)
+  expect_equal(clone_defaults()$max_cn, 8)
   expect_identical(lasco:::clone_state_grid(2)$state, g8$state)
   expect_equal(eval(formals(fit_clone_states)$grid)$state, g8$state)
   expect_equal(max(lasco:::baseline_grid(3)$cn), 8L)
@@ -1174,7 +1174,27 @@ test_that("fit_clone_states: the 8-copy grid keeps the clone parameters of the 5
   # a baseline-3 clone: the parameter grid is the earlier max(5, 2 B + 1) grid, so the baseline scan is unchanged
   g3 = lasco:::baseline_grid(3)
   expect_equal(max(lasco:::param_grid(g3, 3)$cn), 7L)
-  expect_identical(lasco:::param_grid(cn_grid(8), 2), cn_grid())
+  expect_identical(lasco:::param_grid(cn_grid(8), 2, normalise = FALSE), cn_grid())
+  # the parameter grid of a baseline grid is the earlier baseline grid exactly (states and normalised prior), at B = 2 too
+  old_bg = function(B) {
+    g = cn_grid(max(5L, as.integer(ceiling(2 * B)) + 1L), baseline = B)[nA == nB | abs(f - 0.5) >= 0.1 - 1e-9]
+    g[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))][]
+  }
+  for (B in c(1.5, 2, 2.5, 3, 4)) expect_equal(lasco:::param_grid(lasco:::baseline_grid(B), B), old_bg(B))
+  expect_equal(max(lasco:::clone_state_grid(3, cn_grid())$cn), 7L)   # max_cn 5: the grids up to 0.2.1
+})
+
+test_that("the 8-copy grid leaves the baseline scan and the chosen baselines of the 5-copy fit unchanged", {
+  s = fake_states()
+  d = function(x) paste0(2L * as.integer(sub(":.*", "", x)), ":", 2L * as.integer(sub(".*:", "", x)))
+  profs = list(tri = fake_profile_b(tri_states(), B = 3), dip = fake_clone_profile(s, c_ = 0.8, a_ = 0.85),
+               wgd = fake_profile_b(d(s)[seq_len(120)], B = 4, a_ = 0.85))
+  for (nm in names(profs)) {
+    f5 = fit_clone_states(profs[[nm]], cn_grid(), baseline = "fit")
+    f8 = fit_clone_states(profs[[nm]], cn_grid(8), baseline = "fit")
+    expect_equal(f8$baseline_scan, f5$baseline_scan, info = nm)
+    expect_equal(f8$par[, .(base, c, a, rho, loglik)], f5$par[, .(base, c, a, rho, loglik)], info = nm)
+  }
 })
 
 test_that("fit_clone_states(baseline = \"fit\") finds the baseline of a near-triploid clone and its absolute states", {

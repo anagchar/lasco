@@ -6,7 +6,7 @@
 \usage{
 fit_clone_states(
   profile,
-  grid = cn_grid(TUMOUR_MAX_CN),
+  grid = cn_grid(8),
   contrast = seq(0.6, 1, 0.05),
   atten = seq(0.6, 1, 0.05),
   rho = c(0.001, 0.003, 0.01, 0.03),
