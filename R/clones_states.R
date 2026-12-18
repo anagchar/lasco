@@ -143,10 +143,11 @@ utils::globalVariables(c("cname", "wstart", "nbar", "i.s1", "i.s2", "gA_1", "gA_
 #' nA:nB states relative to a diploid clone baseline: neutral 1:1, loss 1:0, cnloh 2:0, gain 2:1,
 #' gain_as 3:0 (allele-specific gain), amp 3:1 / 2:2 / 4:1 / 4:0, del 0:0. `f` is the major-haplotype
 #' fraction, `prior` a log weight used by [fit_clone_states()] (mixture over states) and by the Viterbi
-#' transitions of [segment_clone()]. With `max_cn` above 5 the diploid grid also holds the amplified states of 6 to
-#' `max_cn` copies (every nA >= nB except the near-balanced imbalanced ones, |f - 0.5| < 0.1: 3:3 and 5:3 stay, 4:3
-#' goes), label amp, prior weight 0.015 at 6 copies, halved for every further copy. The tumour caller uses
-#' `cn_grid(8)` (see [fit_clone_states()]); the default `max_cn = 5` is the grid of earlier versions.
+#' transitions of [segment_clone()]. With `max_cn` above 5 the diploid grid also holds the amplified states of 5 to
+#' `max_cn` copies that it lacks (every nA >= nB except the near-balanced imbalanced ones, |f - 0.5| < 0.1: 3:2, 3:3
+#' and 5:3 stay, 4:3 goes), label amp, prior weight 0.02 for 5:0 and 3:2, 0.015 at 6 copies, halved for every further
+#' copy (all below the weights of the ten states). The tumour caller uses `cn_grid(8)` (option `max_cn`, see
+#' [clone_defaults()]); the default `max_cn = 5` is the grid of earlier versions.
 #'
 #' With `baseline` (the copy number of the clone's median depth, e.g. 3 for a near-triploid clone) the grid holds
 #' every state nA >= nB with nA + nB <= `max_cn`, and the prior falls off with the distance of the total copy number
@@ -165,10 +166,10 @@ cn_grid = function(max_cn = 5, baseline = NULL, lam = 1) {
                    prior = log(c(0.5, 0.08, 0.08, 0.08, 0.04, 0.04, 0.04, 0.03, 0.03, 0.02)))
     g[, cn := nA + nB]
     if (max_cn > 5) {
-      hi = CJ(nA = 0:max_cn, nB = 0:max_cn)[nA >= nB & nA + nB >= 6 & nA + nB <= max_cn]
-      hi = hi[nA == nB | abs(nA / (nA + nB) - 0.5) >= 0.1 - 1e-9]
+      hi = CJ(nA = 0:max_cn, nB = 0:max_cn)[nA >= nB & nA + nB >= 5 & nA + nB <= max_cn]
+      hi = hi[(nA == nB | abs(nA / (nA + nB) - 0.5) >= 0.1 - 1e-9) & !paste0(nA, ":", nB) %in% g$state]
       hi[, `:=`(cn = nA + nB, state = paste0(nA, ":", nB), label = "amp")]
-      hi[, prior := log(0.015) - (cn - 6) * log(2)]
+      hi[, prior := ifelse(cn == 5, log(0.02), log(0.015) - (cn - 6) * log(2))]
       hi = hi[order(cn, -nA)]
       g = rbind(g[state != "0:0"], hi[, names(g), with = FALSE], g[state == "0:0"])
     }
@@ -275,11 +276,14 @@ clone_noise = function(p) {
 #' fits as well); the sample baseline is the cell-weighted median of these clones; the other clones take the better
 #' of 2 and the sample baseline. Each clone is then fitted at its baseline (B = 2: `grid`, exactly as before).
 #'
-#' The parameters (c, a, rho, and the baseline scan) are fitted on the states of the grid up to max(5, 2 B + 1)
-#' copies (the grids of earlier versions, prior renormalised); the emissions of the returned fit cover the whole
+#' The parameters (c, a, rho, and the baseline scan) are fitted on the grids of earlier versions (at B = 2 the states
+#' of `grid` that are in [cn_grid()]; at other baselines the states up to max(5, 2 B + 1) copies, prior
+#' renormalised); the emissions of the returned fit cover the whole
 #' grid. On the 8-copy grid alone a clone could take a low contrast and inflated states (6:2 for 3:1) whose
 #' likelihood is close; fitting the scale on the smaller grid keeps the parameters of earlier versions and only
 #' adds the high states to the calls.
+#' A clone with many windows in states outside the parameter grid (in a simulation 30 of 160 at 5:0 and 7:1, not 15) is
+#' fitted on a compressed scale, as in earlier versions.
 #' @param profile output of [clone_profiles()]
 #' @param grid state grid ([cn_grid()])
 #' @param contrast grid of depth contrasts
@@ -364,14 +368,14 @@ fit_clone_states = function(profile, grid = cn_grid(8), contrast = seq(0.6, 1, 0
 }
 utils::globalVariables(c("base0_", "B"))
 
-# the states of a clone grid at baseline B that set the clone parameters (c, a, rho) and the baseline scan: up to
-# max(5, 2 B + 1) copies, the grids of earlier versions (cn_grid() at B = 2; baseline_grid() without its states above
-# that). `normalise`: the prior of a normalised (baseline) grid is renormalised over the kept states, which gives the
-# earlier baseline grid exactly, so the baseline scan compares the baselines as before; the diploid cn_grid() prior
-# is not normalised and its first ten states are cn_grid() as it is
+# the states of a clone grid at baseline B that set the clone parameters (c, a, rho) and the baseline scan, the grids
+# of earlier versions. A normalised (baseline) grid, `normalise` TRUE: its states up to max(5, 2 B + 1) copies with
+# the prior renormalised over them, which is the earlier baseline grid exactly, so the baseline scan compares the
+# baselines as before. The diploid grid (cn_grid(), prior not normalised), `normalise` FALSE: its states of cn_grid()
 param_grid = function(g, B, normalise = TRUE) {
+  if (!normalise) return(g[state %in% cn_grid()$state])
   gp = g[cn <= max(5L, as.integer(ceiling(2 * B)) + 1L)]
-  if (normalise && nrow(gp) < nrow(g)) gp[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))]
+  if (nrow(gp) < nrow(g)) gp[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))]
   gp
 }
 

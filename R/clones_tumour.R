@@ -596,6 +596,9 @@ segment_states_opts = function(fit, grid, opts) {
                 opts$max_contra, opts$gain_support)
 }
 
+# diploid state grid of the tumour caller and the split pass: cn_grid(opts$max_cn)
+tumour_grid = function(opts) cn_grid(opts$max_cn)
+
 # state grid of a clone at baseline B, as fit_clone_states() builds it: `grid` (the diploid grid) at B = 2, else
 # baseline_grid(B) with fit_clone_states()'s default lam / min_df, up to as many copies as `grid` (or 2 B + 1)
 clone_state_grid = function(B, grid = cn_grid(8)) {
@@ -839,7 +842,7 @@ caller_tumour = function(feat, params = caller_defaults(), multiplets = NULL, co
   members = data.table(cell = names(mc$clones), clone = paste0("G", mc$clones))
   rm(X); invisible(gc(verbose = FALSE))
 
-  grid = cn_grid(opts$max_cn)
+  grid = tumour_grid(opts)
   # ploidy "fit": fits scan every candidate baseline until one fit has an informative clone (next_baselines()); later
   # fits (the EM rounds re-fit the clone states several times) scan only 2 and that fit's sample baseline +- 0.25. The
   # provisional median-centred fit before the first depth reference never narrows the candidates

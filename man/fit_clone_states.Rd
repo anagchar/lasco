@@ -84,9 +84,12 @@ baseline, or half of it when that is within \code{ploidy_tol} x windows (a whole
 fits as well); the sample baseline is the cell-weighted median of these clones; the other clones take the better
 of 2 and the sample baseline. Each clone is then fitted at its baseline (B = 2: \code{grid}, exactly as before).
 
-The parameters (c, a, rho, and the baseline scan) are fitted on the states of the grid up to max(5, 2 B + 1)
-copies (the grids of earlier versions, prior renormalised); the emissions of the returned fit cover the whole
+The parameters (c, a, rho, and the baseline scan) are fitted on the grids of earlier versions (at B = 2 the states
+of \code{grid} that are in \code{\link[=cn_grid]{cn_grid()}}; at other baselines the states up to max(5, 2 B + 1) copies, prior
+renormalised); the emissions of the returned fit cover the whole
 grid. On the 8-copy grid alone a clone could take a low contrast and inflated states (6:2 for 3:1) whose
 likelihood is close; fitting the scale on the smaller grid keeps the parameters of earlier versions and only
 adds the high states to the calls.
+A clone with many windows in states outside the parameter grid (in a simulation 30 of 160 at 5:0 and 7:1, not 15) is
+fitted on a compressed scale, as in earlier versions.
 }
