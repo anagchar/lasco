@@ -46,7 +46,7 @@ its own fit)}
 
 \item{opts}{\code{\link[=clone_defaults]{clone_defaults()}}, checked as \code{\link[=caller_tumour]{caller_tumour()}} checks them (\code{min_size}, \code{split_sep}, \code{split_max}, \code{split_cand}, \code{split_min_len}, \code{split_min_df},
 \code{split_min_excess}, \code{q}, \code{n_perm}, \code{max_cells}, \code{depth_delta}, \code{same_dist}, \code{small_clone}, \code{size_small}, \code{min_ref}, \code{p_switch},
-\code{min_win}, \code{ploidy}, \code{ploidy_tol}, \code{min_llr} and the \code{\link[=segment_clone]{segment_clone()}} rules \code{min_excess}, \code{bal_frac}, \code{min_bal_len},
+\code{min_win}, \code{ploidy}, \code{ploidy_tol}, \code{max_cn} (the state grid: \code{cn_grid(max_cn)} at baseline 2), \code{min_llr} and the \code{\link[=segment_clone]{segment_clone()}} rules \code{min_excess}, \code{bal_frac}, \code{min_bal_len},
 \code{max_contra}, \code{gain_support})}
 
 \item{params}{\code{\link[=caller_defaults]{caller_defaults()}} (\code{sd_floor}, \code{eps}; and the input null fit when \code{inp} carries none)}
@@ -70,7 +70,7 @@ a haplotype imbalance but differ by one copy in one clone (e.g. a chr21 loss sub
 a chr21 3:0 / 4:0 LOH-gain subclone inside a 2:1 clone, fitted 3:1). For each clone with >= 2 \code{min_size}
 members and each of its non-neutral segments (ploidy 2, >= \code{split_min_len}; the copy-neutral 2:0 included), every
 member is scored on the discovery halves (\code{win_disc}, \code{votes_disc}) under the clone state and under each alternative of
-\code{\link[=split_alt_states]{split_alt_states()}} on the clone's state grid (the diploid \code{\link[=cn_grid]{cn_grid()}} at baseline 2, else the grid of its fitted
+\code{\link[=split_alt_states]{split_alt_states()}} on the clone's state grid (the diploid \code{cn_grid(opts$max_cn)} at baseline 2, else the grid of its fitted
 baseline \code{par$base}, as \code{\link[=fit_clone_states]{fit_clone_states()}} uses it). Depth: the cell's segment log2 ratio, centred on the members' median (the clone state; clone
 profiles are relative to the clone baseline), in units of its \code{sd_null} scaled to the half depth and inflated by the
 members' own robust spread, t density at \code{c * log2(cn / cn_state)} (clone c from \code{par}). Alleles: the cell's votes

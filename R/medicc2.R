@@ -335,7 +335,7 @@ utils::globalVariables(c("pix", "cl", "i.pix", "x.atom", "n_votes", "i.n_votes",
 #' @param allele_specific TRUE: cn_a / cn_b columns; FALSE: total cn
 #' @param normal name of the normal sample
 #' @param cap maximal copy number (cn_a, cn_b and their total; MEDICC2's default maximum is 8). Clone states can exceed
-#'   it (the state grid of a clone at baseline B reaches 2 B + 1 copies, amplicons more): clipped values are counted in
+#'   it (the tumour state grid of a clone reaches max(`max_cn`, 2 B + 1) copies at baseline B, default `max_cn` 8): clipped values are counted in
 #'   the attribute `n_capped` and a warning says so; raise `cap` (and MEDICC2's maximum) to keep them
 #' @param chroms chromosomes kept
 #' @return data.table (MEDICC2 TSV layout); attributes `n_pieces` (pieces before merging) and `n_capped` (sample x

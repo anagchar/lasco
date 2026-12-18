@@ -95,7 +95,9 @@ utils::globalVariables(c(
 #' states are absolute copy numbers; a number in \[1, 8\] fixes B for every clone; `2` is the diploid baseline of 0.1.x (a
 #' near-triploid or whole-genome-doubled clone is then fitted on a compressed scale: 2:2 as 1:1, 2:0 as 1:0).
 #' `ploidy_tol` (log-likelihood per window, finite, >= 0) is the tolerance within which a baseline of half the best one
-#' (a whole-genome doubling of the same profile) is preferred. Labels stay relative to the diploid normal (2:1 is a gain
+#' (a whole-genome doubling of the same profile) is preferred. `max_cn` (whole number in \[5, 20\], default 8) is the most
+#' copies in total of a clone state at baseline 2 ([cn_grid()]; a baseline B grid reaches max(`max_cn`, 2 B + 1)); 5 gives
+#' the state grids up to 0.2.1. Labels stay relative to the diploid normal (2:1 is a gain
 #' at any baseline, 1:1 neutral), so a clone with a baseline above 2 has non-neutral segments, and per-cell calls, over
 #' most of its genome. `clones` reports `baseline` and `ploidy` (the mean autosomal copy number); the run notes list the
 #' fitted baselines and name every clone whose depth contrast `c` sits at the lower bound of its grid (its states can be
@@ -158,7 +160,7 @@ clone_defaults = function() {
        ref_post = 0.9, min_ref = 30, doublet_delta = 10, multiplet_prob = 0.9, control_min_len = 2e7,
        repass = TRUE, allelic_exclude = c("chrX", "chrY"), checkpoint = "", normal_hypothesis = TRUE,
        normal_min_event = 1e7, ref_null = "none", confirm_null = "matched", confirm_sided = "two",
-       ploidy = "fit", ploidy_tol = 0.01)
+       ploidy = "fit", ploidy_tol = 0.01, max_cn = 8)
 }
 
 # tumour options: clone_defaults() updated from `opts`; unknown keys stop with an error, option values are checked
@@ -183,7 +185,7 @@ check_clone_opts = function(opts) {
   opts$test_allele = match.arg(as.character(opts$test_allele)[1], c("z", "fraction", "centred"))
   opts$same_post = match.arg(as.character(opts$same_post)[1], c("clone", "group"))
   opts$drift_test = match.arg(as.character(opts$drift_test)[1], c("none", "modes", "modes_event"))
-  # ploidy: "fit" or one number in [1, 8] (the baseline grid holds every state up to 2 B + 1 copies); a number given as
+  # ploidy: "fit" or one number in [1, 8] (the baseline grid holds every state up to max(max_cn, 2 B + 1) copies); a number given as
   # a string (a config file's `ploidy: 2` is coerced to the type of the "fit" default) is taken as that number
   pl = opts$ploidy
   if (is.character(pl) && length(pl) == 1 && !identical(pl, "fit")) {
@@ -221,6 +223,7 @@ check_clone_opts = function(opts) {
   chk(c("cap", "size_small", "split_min_len", "n_nb_trunk"), function(v) v > 0, "> 0")
   chk(c("trunk_dist", "control_min_len"), function(v) v >= 0, ">= 0")   # 0: every clone its own trunk / every piece a control
   chk("ploidy_tol", function(v) is.finite(v) & v >= 0, ">= 0 and finite")   # log-likelihood per window
+  chk("max_cn", function(v) whole(v) & v >= 5 & v <= 20, "in [5, 20]", noun = "whole number")   # total copies of the state grid
   chk(c("depth_delta", "disp_min", "imb_min", "depth_w", "split_sep", "split_min_df", "split_min_excess", "min_llr", "mix_margin",
         "mix_rel", "mix_min_dist", "same_dist", "doublet_delta", "normal_min_event"), function(v) v >= 0, ">= 0")
   for (k in c("split_depth", "repass", "normal_hypothesis")) {
@@ -593,10 +596,13 @@ segment_states_opts = function(fit, grid, opts) {
                 opts$max_contra, opts$gain_support)
 }
 
+# diploid state grid of the tumour caller and the split pass: cn_grid(opts$max_cn)
+tumour_grid = function(opts) cn_grid(opts$max_cn)
+
 # state grid of a clone at baseline B, as fit_clone_states() builds it: `grid` (the diploid grid) at B = 2, else
-# baseline_grid(B) with fit_clone_states()'s default lam / min_df
-clone_state_grid = function(B, grid = cn_grid()) {
-  if (!length(B) || !is.finite(B) || abs(B - 2) < 1e-9) grid else baseline_grid(B)
+# baseline_grid(B) with fit_clone_states()'s default lam / min_df, up to as many copies as `grid` (or 2 B + 1)
+clone_state_grid = function(B, grid) {
+  if (!length(B) || !is.finite(B) || abs(B - 2) < 1e-9) grid else baseline_grid(B, max_cn = max(grid$cn))
 }
 
 # baseline B of clones (`par` of fit_clone_states(): column base; 2 without it, for N0 and for unknown clones)
@@ -836,7 +842,7 @@ caller_tumour = function(feat, params = caller_defaults(), multiplets = NULL, co
   members = data.table(cell = names(mc$clones), clone = paste0("G", mc$clones))
   rm(X); invisible(gc(verbose = FALSE))
 
-  grid = cn_grid()
+  grid = tumour_grid(opts)
   # ploidy "fit": fits scan every candidate baseline until one fit has an informative clone (next_baselines()); later
   # fits (the EM rounds re-fit the clone states several times) scan only 2 and that fit's sample baseline +- 0.25. The
   # provisional median-centred fit before the first depth reference never narrows the candidates

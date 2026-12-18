@@ -77,10 +77,19 @@ overdispersion). The objective is the per-window mixture likelihood over the sta
 \details{
 The baseline B is 2 by default (the diploid baseline of 0.1.x: a near-triploid clone is then fitted on a
 compressed scale). With \code{baseline = "fit"} every clone is fitted at each of \code{baselines} on the grid
-\code{baseline_grid(B)} (all states up to 2 B + 1 copies without the near-balanced imbalanced ones, prior centred on
+\code{baseline_grid(B)} (all states up to max(M, 2 B + 1) copies, M the most copies of \code{grid}, without the near-balanced imbalanced ones, prior centred on
 B and normalised, so the baselines compare on one likelihood scale; a coarse (c, a) grid, no refinement). A clone
 whose best attenuation \code{a} is above the floor of \code{atten} has allelic information on the scale and takes its best
 baseline, or half of it when that is within \code{ploidy_tol} x windows (a whole-genome doubling of the same profile
 fits as well); the sample baseline is the cell-weighted median of these clones; the other clones take the better
-of 2 and the sample baseline. Each clone is then fitted at its baseline (B = 2: \code{grid}, exactly as before).
+of 2 and the sample baseline. Each clone is then fitted at its baseline (B = 2: \code{grid}).
+
+The parameters (c, a, rho, and the baseline scan) are fitted at B = 2 on the ten states of \code{\link[=cn_grid]{cn_grid()}} when \code{grid} is
+a \code{cn_grid(max_cn)} grid (else on the states of \code{grid} up to 5 copies), at other baselines on the states up to
+max(5, 2 B + 1) copies (prior renormalised, the baseline grids of earlier versions); the
+emissions of the returned fit cover the whole grid. With \code{grid = cn_grid()} (the default) and \code{baseline = 2} nothing
+changes from earlier versions; the tumour caller passes \code{cn_grid(max_cn)}. On the 8-copy grid alone a clone could take a low contrast and inflated states (6:2 for 3:1) whose
+likelihood is close; fitting the scale on the smaller grid keeps the parameters of earlier versions and only
+adds the high states to the calls.
+A clone with much of its genome above the parameter grid can be fitted on a compressed scale, as in earlier versions.
 }

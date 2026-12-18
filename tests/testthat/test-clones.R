@@ -54,6 +54,34 @@ test_that("cn_grid has the states and labels of the tumour model", {
   expect_false("4:1" %in% cn_grid(4)$state)
 })
 
+test_that("cn_grid(8) adds the amplified states of 5 to 8 copies; the tumour grids reach 8 copies", {
+  g5 = cn_grid(); g8 = cn_grid(8)
+  # the ten states of the 5-copy grid are unchanged (states, labels, priors, order); 0:0 stays last
+  expect_equal(g8[state %in% g5$state], g5)
+  expect_equal(g8[.N, state], "0:0")
+  expect_true(all(c("5:0", "3:2", "3:3", "4:2", "5:1", "6:0", "6:1", "7:1", "8:0", "4:4", "5:3") %in% g8$state))
+  expect_equal(sort(g8[cn == 5, state]), c("3:2", "4:1", "5:0"))      # no gap at 5 copies
+  expect_equal(g8[state == "5:0", prior], log(0.02))
+  expect_false(any(c("4:3", "5:4") %in% g8$state))       # near-balanced imbalanced states left out
+  expect_equal(max(g8$cn), 8L)
+  expect_true(all(g8[cn > 5, label] == "amp"))
+  expect_equal(g8$label, state_label(g8$nA, g8$nB, 2L))
+  expect_equal(g8[state == "6:1", f], 6 / 7)
+  expect_equal(g8[state == "6:0", prior], log(0.015))
+  expect_equal(g8[state == "7:1", prior], log(0.015 / 4))
+  expect_true(all(g8[!state %in% g5$state, prior] < min(g5[cn > 0, prior])))
+  expect_identical(cn_grid(7)$state, g8[cn <= 7, state])
+  # the tumour caller's grids reach 8 copies (max_cn); the exported functions keep the 5-copy default
+  expect_equal(clone_defaults()$max_cn, 8)
+  tg = lasco:::tumour_grid(check_clone_opts(list()))
+  expect_identical(lasco:::clone_state_grid(2, tg)$state, g8$state)
+  expect_equal(eval(formals(fit_clone_states)$grid), g5)
+  expect_equal(max(lasco:::clone_state_grid(3, tg)$cn), 8L)
+  expect_equal(max(lasco:::clone_state_grid(4, tg)$cn), 9L)        # 2 B + 1 above the cap
+  expect_equal(max(lasco:::baseline_grid(3)$cn), 7L)
+  expect_equal(max(lasco:::clone_state_grid(1.5, cn_grid(4))$cn), 5L)   # the 5-copy floor of 0.2.1
+})
+
 test_that("clone_ari is 1 for identical partitions and ~0 for unrelated ones", {
   x = rep(1:3, each = 50)
   expect_equal(clone_ari(x, paste0("k", x)), 1)
@@ -809,7 +837,7 @@ test_that("split_disagree splits merged clones on the chr21 state they disagree 
   cd = contrast_data(half_depth_features(clone_input(inp), ws$test, c("arm", "20Mb")), vs$test, inp$atoms, inp$regions, cells)
   prof = clone_profiles(inp$win, inp$votes, inp$atoms, members, ref_cells = ref, cells = cells, rho = inp$null_fit$rho,
                         allelic_chroms = setdiff(unique(inp$regions$chrom), c("chrX", "chrY")), haploid = c("chrX", "chrY"))
-  fit = fit_clone_states(prof)
+  fit = fit_clone_states(prof, lasco:::tumour_grid(clone_defaults()))   # the caller's grid
   sg = segment_clone(fit)
   sp = split_disagree(members[clone != "N"], sg[clone != "N"], fit$par, inp, ws$disc, vs$disc, cd, win_test = ws$test,
                       votes_test = vs$test, ref_cells = ref, seed = 1)
@@ -1136,6 +1164,54 @@ test_that("cn_grid(baseline): every allelic state up to max_cn, prior centred on
   expect_true(all(c("3:2", "2:2", "3:1") %in% bg$state))
 })
 
+test_that("fit_clone_states on the 8-copy grid keeps the parameters of the 5-copy fit and calls a 7:1 and a 5:0 amplicon", {
+  # near-diploid clones, depth contrast 0.8, with a 2:1 arm, a 4:1 arm, CN-LOH and one high-level amplicon each (7:1 or
+  # 5:0: 15 of 160 windows above the ten states of the parameter grid)
+  s0 = rep("1:1", 160); s0[41:70] = "2:1"; s0[81:100] = "4:1"; s0[121:135] = "2:0"
+  st = function(seg, p, i) seg[chrom == p$chrom[i] & start <= p$start[i] & end > p$start[i], state]
+  for (amp in c("7:1", "5:0")) {
+    s = s0; s[141:155] = amp
+    p = fake_profile_b(s, B = 2, c_ = 0.8, a_ = 0.9, sd = 0.05)
+    f5 = fit_clone_states(p, cn_grid(), refine = TRUE)
+    f8 = fit_clone_states(p, cn_grid(8))
+    expect_equal(f8$par$c, 0.8, info = amp); expect_equal(f8$par$a, 0.9, info = amp)
+    expect_equal(f8$par[, .(c, a, rho, loglik)], f5$par[, .(c, a, rho, loglik)], info = amp)
+    seg8 = segment_clone(f8, 1e-3, 3)
+    seg5 = segment_clone(f5, 1e-3, 3)
+    expect_equal(st(seg8, p, 148), amp, info = amp)
+    expect_true(st(seg5, p, 148) %in% c("4:0", "4:1"), info = amp)   # capped at 5 copies before
+    expect_equal(st(seg8, p, 90), "4:1", info = amp); expect_equal(st(seg8, p, 50), "2:1", info = amp)
+    expect_equal(st(seg8, p, 128), "2:0", info = amp)
+  }
+  # a baseline-3 clone: the parameter grid is the earlier max(5, 2 B + 1) grid, so the baseline scan is unchanged
+  g3 = lasco:::baseline_grid(3)
+  expect_equal(max(lasco:::param_grid(g3, 3)$cn), 7L)
+  expect_identical(lasco:::param_grid(cn_grid(8), 2, normalise = FALSE), cn_grid())
+  gb = cn_grid(5, baseline = 2)                                     # another grid: its states up to 5 copies
+  expect_identical(lasco:::param_grid(gb, 2, normalise = FALSE), gb[cn <= 5])
+  expect_identical(lasco:::param_grid(cn_grid(), 2, normalise = FALSE), cn_grid())
+  # the parameter grid of a baseline grid is the earlier baseline grid exactly (states and normalised prior), at B = 2 too
+  old_bg = function(B) {
+    g = cn_grid(max(5L, as.integer(ceiling(2 * B)) + 1L), baseline = B)[nA == nB | abs(f - 0.5) >= 0.1 - 1e-9]
+    g[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))][]
+  }
+  for (B in c(1.5, 2, 2.5, 3, 4)) expect_equal(lasco:::param_grid(lasco:::baseline_grid(B), B), old_bg(B))
+  expect_equal(max(lasco:::clone_state_grid(3, cn_grid())$cn), 7L)   # max_cn 5: the grids up to 0.2.1
+})
+
+test_that("the 8-copy grid leaves the baseline scan and the chosen baselines and parameters of the 5-copy fit unchanged", {
+  s = fake_states()
+  d = function(x) paste0(2L * as.integer(sub(":.*", "", x)), ":", 2L * as.integer(sub(".*:", "", x)))
+  profs = list(tri = fake_profile_b(tri_states(), B = 3), dip = fake_clone_profile(s, c_ = 0.8, a_ = 0.85),
+               wgd = fake_profile_b(d(s)[seq_len(120)], B = 4, a_ = 0.85))
+  for (nm in names(profs)) {
+    f5 = fit_clone_states(profs[[nm]], cn_grid(), baseline = "fit")
+    f8 = fit_clone_states(profs[[nm]], cn_grid(8), baseline = "fit")
+    expect_equal(f8$baseline_scan, f5$baseline_scan, info = nm)
+    expect_equal(f8$par[, .(base, c, a, rho, loglik)], f5$par[, .(base, c, a, rho, loglik)], info = nm)
+  }
+})
+
 test_that("fit_clone_states(baseline = \"fit\") finds the baseline of a near-triploid clone and its absolute states", {
   p = fake_profile_b(tri_states(), B = 3)
   fit = fit_clone_states(p, baseline = "fit")
@@ -1198,6 +1274,25 @@ test_that("check_clone_opts: ploidy is \"fit\" (default) or a number in [1, 8]; 
   expect_error(check_clone_opts(list(ploidy_tol = Inf)), "ploidy_tol")
   expect_error(check_clone_opts(list(ploidy_tol = c(0.01, 0.02))), "ploidy_tol")
   expect_equal(check_clone_opts(list(ploidy_tol = 0))$ploidy_tol, 0)
+})
+
+test_that("check_clone_opts: max_cn is a whole number in [5, 20]; a config file's max_cn reaches the caller's grid", {
+  expect_equal(check_clone_opts(list())$max_cn, 8)
+  expect_equal(check_clone_opts(list(max_cn = 5L))$max_cn, 5)
+  for (bad in list(4, 21, 5.5, NA, NA_real_, Inf, c(5, 8), "8", TRUE))
+    expect_error(check_clone_opts(list(max_cn = bad)), "max_cn", info = paste(format(bad), collapse = " "))
+  tf = tempfile(fileext = ".yaml")
+  writeLines(c("tumour:", "  max_cn: 5"), tf)
+  o = check_clone_opts(caller_params(tf)$tumour)
+  unlink(tf)
+  expect_equal(o$max_cn, 5)
+  expect_identical(lasco:::tumour_grid(o), cn_grid())                 # the grids of 0.2.1
+  expect_identical(lasco:::tumour_grid(check_clone_opts(list())), cn_grid(8))
+  expect_equal(lasco:::clone_state_grid(3, lasco:::tumour_grid(o)), lasco:::baseline_grid(3, max_cn = 5))
+  expect_equal(max(lasco:::clone_state_grid(3, lasco:::tumour_grid(o))$cn), 7L)
+  # caller_tumour() takes its grid from opts$max_cn (stopped at the grid, before any fit)
+  testthat::local_mocked_bindings(tumour_grid = function(opts) stop("tumour_grid max_cn ", opts$max_cn), .package = "lasco")
+  expect_error(caller_tumour(tum2_input(), opts = list(max_cn = 5), verbose = FALSE), "tumour_grid max_cn 5")
 })
 
 test_that("a config file's tumour: ploidy number reaches caller_tumour as that number", {
@@ -1569,7 +1664,7 @@ test_that("the caller and split_disagree() fit and segment clone states through 
                    segment_clone(f, 1e-4, 2, cn_grid(), o$min_llr, o$min_excess, o$bal_frac, o$min_bal_len, Inf, 0))
 })
 
-test_that("split_disagree tests the segments of a clone at baseline 3 on its own state grid (3:2 is not in the diploid grid)", {
+test_that("split_disagree tests the segments of a clone at baseline 3 on its own state grid (3:2 is not in the 0.2.1 diploid grid)", {
   inp = tum2_input()
   tr = sim_truth(sim_tum2)[mult == FALSE]
   mk = tr[type == "cloneA", cell]
@@ -1586,9 +1681,14 @@ test_that("split_disagree tests the segments of a clone at baseline 3 on its own
   expect_false(is.null(sp$tests))
   expect_equal(sp$tests$state, "3:2")
   expect_true(sp$tests$alt %in% baseline_grid(3)$state)
-  # the same clone at the diploid baseline: no alternative of 3:2 on the diploid grid, nothing tested
-  sp2 = split_disagree(members, sg, copy(par)[, base := 2], inp, inp$win, inp$votes, cdata = NULL, opts = list(min_size = 10), seed = 1)
+  # the same clone at the diploid baseline with the grid of 0.2.1 (max_cn 5): no 3:2 on it, nothing tested; with the
+  # default max_cn 8 the diploid grid holds 3:2 and the segment is tested (split_disagree() honours max_cn)
+  sp2 = split_disagree(members, sg, copy(par)[, base := 2], inp, inp$win, inp$votes, cdata = NULL,
+                       opts = list(min_size = 10, max_cn = 5), seed = 1)
   expect_null(sp2$tests)
+  sp3 = split_disagree(members, sg, copy(par)[, base := 2], inp, inp$win, inp$votes, cdata = NULL, opts = list(min_size = 10), seed = 1)
+  expect_equal(sp3$tests$state, "3:2")
+  expect_true(sp3$tests$alt %in% cn_grid(8)$state)
 })
 
 test_that("clone_state_distance / clone_trunks take numeric clone ids (columns by name, not by position)", {

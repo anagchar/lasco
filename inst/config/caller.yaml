@@ -97,3 +97,4 @@ tumour:                     # tumour mode: clone_defaults() options (CLI --confi
   gain_support: 0.3         # clone segments: an imbalanced gain needs this share of its expected log2 shift against the region's depth offset (other clones' 1:1 windows), else CN-LOH or label "imbalance" with depth_ok FALSE (0 = off)
   ploidy: "fit"             # clone baseline (copy number of the median depth): "fit" (per clone, from depth and alleles; absolute states) or a number in [1, 8] for every clone (2 = the diploid baseline of 0.1.x)
   ploidy_tol: 0.01          # log-likelihood per window within which half the best baseline (a whole-genome doubling of the same profile) is preferred
+  max_cn: 8                 # most copies in total of a clone state at baseline 2 (a baseline B grid reaches max(max_cn, 2 B + 1)); 5 = the grid up to 0.2.1
