@@ -83,4 +83,10 @@ whose best attenuation \code{a} is above the floor of \code{atten} has allelic i
 baseline, or half of it when that is within \code{ploidy_tol} x windows (a whole-genome doubling of the same profile
 fits as well); the sample baseline is the cell-weighted median of these clones; the other clones take the better
 of 2 and the sample baseline. Each clone is then fitted at its baseline (B = 2: \code{grid}, exactly as before).
+
+The parameters (c, a, rho, and the baseline scan) are fitted on the states of the grid up to max(5, 2 B + 1)
+copies (the grids of earlier versions, prior renormalised); the emissions of the returned fit cover the whole
+grid. On the 8-copy grid alone a clone could take a low contrast and inflated states (6:2 for 3:1) whose
+likelihood is close; fitting the scale on the smaller grid keeps the parameters of earlier versions and only
+adds the high states to the calls.
 }

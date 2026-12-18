@@ -1158,6 +1158,25 @@ test_that("cn_grid(baseline): every allelic state up to max_cn, prior centred on
   expect_true(all(c("3:2", "2:2", "3:1") %in% bg$state))
 })
 
+test_that("fit_clone_states: the 8-copy grid keeps the clone parameters of the 5-copy fit and calls a 7:1 amplicon", {
+  # a near-diploid clone, depth contrast 0.8, with a 4:1 arm and a 7:1 amplicon
+  s = rep("1:1", 160); s[41:70] = "2:1"; s[81:100] = "4:1"; s[101:115] = "7:1"; s[121:135] = "2:0"
+  p = fake_profile_b(s, B = 2, c_ = 0.8, a_ = 0.9, sd = 0.05)
+  f5 = fit_clone_states(p, cn_grid(), refine = TRUE)
+  f8 = fit_clone_states(p)                                  # default grid: cn_grid(8)
+  expect_equal(f8$par[, .(c, a, rho, loglik)], f5$par[, .(c, a, rho, loglik)])
+  seg8 = segment_clone(f8, 1e-3, 3)
+  seg5 = segment_clone(f5, 1e-3, 3)
+  st = function(seg, i) seg[chrom == p$chrom[i] & start <= p$start[i] & end > p$start[i], state]
+  expect_equal(st(seg8, 108), "7:1")
+  expect_true(st(seg5, 108) %in% c("4:0", "4:1"))           # capped at 5 copies before
+  expect_equal(st(seg8, 90), "4:1"); expect_equal(st(seg8, 50), "2:1"); expect_equal(st(seg8, 128), "2:0")
+  # a baseline-3 clone: the parameter grid is the earlier max(5, 2 B + 1) grid, so the baseline scan is unchanged
+  g3 = lasco:::baseline_grid(3)
+  expect_equal(max(lasco:::param_grid(g3, 3)$cn), 7L)
+  expect_identical(lasco:::param_grid(cn_grid(8), 2), cn_grid())
+})
+
 test_that("fit_clone_states(baseline = \"fit\") finds the baseline of a near-triploid clone and its absolute states", {
   p = fake_profile_b(tri_states(), B = 3)
   fit = fit_clone_states(p, baseline = "fit")

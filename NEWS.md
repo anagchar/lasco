@@ -9,7 +9,10 @@
   prior weight 0.015 at 6 copies, halved per further copy) to the diploid grid, whose ten states and priors are
   unchanged; `cn_grid()` (`max_cn = 5`) is the grid of earlier versions. Results change where a clone has more than 5
   copies (states, segments, per-cell inherited and confirmed calls of those regions, MEDICC2 input, whose default
-  `cap` is already 8). Normal mode is unchanged.
+  `cap` is already 8). The clone parameters (contrast, attenuation, overdispersion, baseline) are still fitted on
+  the states up to max(5, 2 B + 1) copies and only the emissions use the larger grid: fitted on the 8-copy grid
+  directly, the contrast of some clones dropped to the floor of its range with inflated states (6:2 for 3:1). Normal
+  mode is unchanged.
 # lasco 0.2.1
 
 * Documentation: `vignette("lasco-outputs")` explains the output columns that were only listed or not named: a
