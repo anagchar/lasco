@@ -143,7 +143,10 @@ utils::globalVariables(c("cname", "wstart", "nbar", "i.s1", "i.s2", "gA_1", "gA_
 #' nA:nB states relative to a diploid clone baseline: neutral 1:1, loss 1:0, cnloh 2:0, gain 2:1,
 #' gain_as 3:0 (allele-specific gain), amp 3:1 / 2:2 / 4:1 / 4:0, del 0:0. `f` is the major-haplotype
 #' fraction, `prior` a log weight used by [fit_clone_states()] (mixture over states) and by the Viterbi
-#' transitions of [segment_clone()].
+#' transitions of [segment_clone()]. With `max_cn` above 5 the diploid grid also holds the amplified states of 6 to
+#' `max_cn` copies (every nA >= nB except the near-balanced imbalanced ones, |f - 0.5| < 0.1: 3:3 and 5:3 stay, 4:3
+#' goes), label amp, prior weight 0.015 at 6 copies, halved for every further copy. The tumour caller uses
+#' `cn_grid(8)` (see [fit_clone_states()]); the default `max_cn = 5` is the grid of earlier versions.
 #'
 #' With `baseline` (the copy number of the clone's median depth, e.g. 3 for a near-triploid clone) the grid holds
 #' every state nA >= nB with nA + nB <= `max_cn`, and the prior falls off with the distance of the total copy number
@@ -161,6 +164,14 @@ cn_grid = function(max_cn = 5, baseline = NULL, lam = 1) {
                    label = c("neutral", "loss", "cnloh", "gain", "gain_as", "amp", "amp", "amp", "amp", "del"),
                    prior = log(c(0.5, 0.08, 0.08, 0.08, 0.04, 0.04, 0.04, 0.03, 0.03, 0.02)))
     g[, cn := nA + nB]
+    if (max_cn > 5) {
+      hi = CJ(nA = 0:max_cn, nB = 0:max_cn)[nA >= nB & nA + nB >= 6 & nA + nB <= max_cn]
+      hi = hi[nA == nB | abs(nA / (nA + nB) - 0.5) >= 0.1 - 1e-9]
+      hi[, `:=`(cn = nA + nB, state = paste0(nA, ":", nB), label = "amp")]
+      hi[, prior := log(0.015) - (cn - 6) * log(2)]
+      hi = hi[order(cn, -nA)]
+      g = rbind(g[state != "0:0"], hi[, names(g), with = FALSE], g[state == "0:0"])
+    }
     g = g[cn <= max_cn]
   } else {
     g = CJ(nA = 0:max_cn, nB = 0:max_cn)[nA >= nB & nA + nB <= max_cn]
@@ -257,7 +268,7 @@ clone_noise = function(p) {
 #'
 #' The baseline B is 2 by default (the diploid baseline of 0.1.x: a near-triploid clone is then fitted on a
 #' compressed scale). With `baseline = "fit"` every clone is fitted at each of `baselines` on the grid
-#' `baseline_grid(B)` (all states up to 2 B + 1 copies without the near-balanced imbalanced ones, prior centred on
+#' `baseline_grid(B)` (all states up to max(8, 2 B + 1) copies without the near-balanced imbalanced ones, prior centred on
 #' B and normalised, so the baselines compare on one likelihood scale; a coarse (c, a) grid, no refinement). A clone
 #' whose best attenuation `a` is above the floor of `atten` has allelic information on the scale and takes its best
 #' baseline, or half of it when that is within `ploidy_tol` x windows (a whole-genome doubling of the same profile
@@ -287,7 +298,7 @@ clone_noise = function(p) {
 #'   contrast_floor (the lower bound of `contrast`: a
 #'   clone whose `c` sits there has a poorly determined scale, and its states can be off by one copy))
 #' @export
-fit_clone_states = function(profile, grid = cn_grid(), contrast = seq(0.6, 1, 0.05), atten = seq(0.6, 1, 0.05),
+fit_clone_states = function(profile, grid = cn_grid(TUMOUR_MAX_CN), contrast = seq(0.6, 1, 0.05), atten = seq(0.6, 1, 0.05),
                             rho = c(0.001, 0.003, 0.01, 0.03), df = 5, eps = 0.02, refine = TRUE, p_switch = 1e-3, min_win = 3,
                             baseline = 2, baselines = c(1.5, 2, 2.5, 3, 3.25, 3.5, 4, 4.5, 5), lam = 1, min_df = 0.1,
                             ploidy_tol = 0.01) {
@@ -343,11 +354,15 @@ fit_clone_states = function(profile, grid = cn_grid(), contrast = seq(0.6, 1, 0.
 }
 utils::globalVariables(c("base0_", "B"))
 
-# state grid of a clone baseline B != 2: every nA >= nB up to max(5, 2 B + 1) copies without the near-balanced
+# maximal total copy number of the tumour state grids: the diploid grid cn_grid(TUMOUR_MAX_CN) at baseline 2 and
+# baseline_grid() at other baselines (which reaches 2 B + 1 copies when that is more)
+TUMOUR_MAX_CN = 8L
+
+# state grid of a clone baseline B != 2: every nA >= nB up to max(TUMOUR_MAX_CN, 2 B + 1) copies without the near-balanced
 # imbalanced states (0 < |f - 0.5| < min_df: 3:2 stays, 4:3 / 5:4 go; above a baseline of ~3 they only absorb the
 # orientation bias of the split-half fractions), prior centred on B ([cn_grid()] `baseline`)
 baseline_grid = function(B, lam = 1, min_df = 0.1) {
-  g = cn_grid(max(5L, as.integer(ceiling(2 * B)) + 1L), baseline = B, lam = lam)
+  g = cn_grid(max(TUMOUR_MAX_CN, as.integer(ceiling(2 * B)) + 1L), baseline = B, lam = lam)
   g = g[nA == nB | abs(f - 0.5) >= min_df - 1e-9]
   g[, prior := prior - (max(prior) + log(sum(exp(prior - max(prior)))))]
   g[]
@@ -537,7 +552,7 @@ segment_clone = function(ll, p_switch = 1e-3, min_win = 3, grid = NULL, min_llr 
   if (inherits(ll, "clone_states")) {
     win = ll$windows; par = ll$par; grids = ll$grids %||% list(); grid = grid %||% ll$grid; ll = ll$ll
   }
-  grid = grid %||% cn_grid()
+  grid = grid %||% cn_grid(TUMOUR_MAX_CN)
   ll = as.data.table(ll)
   if (!"window" %in% names(ll)) ll[, window := paste0(chrom, ":", format(start, scientific = FALSE, trim = TRUE))]
   if (!"ploidy" %in% names(ll)) ll[, ploidy := 2L]

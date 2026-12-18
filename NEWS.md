@@ -1,5 +1,15 @@
 # lasco (development version)
 
+* **Tumour mode: clone states up to 8 copies.** The clone state grids stopped at 5 copies in total at baseline 2 (the
+  diploid grid's 4:1 / 4:0) and at max(5, 2 B + 1) copies at other baselines, so a high-level amplification of a
+  near-diploid clone (e.g. an 8q amplicon at about 7 copies, log2 1.7 at a major fraction of 0.85) was fitted as 4:0
+  and drawn below its depth. `fit_clone_states()`, the tumour caller and the clone split pass now use `cn_grid(8)` at
+  baseline 2 and `baseline_grid()` reaches max(8, 2 B + 1) copies. `cn_grid(max_cn)` with `max_cn` above 5 appends the
+  states of 6 to `max_cn` copies (every nA >= nB except the near-balanced imbalanced ones, |f - 0.5| < 0.1; label amp;
+  prior weight 0.015 at 6 copies, halved per further copy) to the diploid grid, whose ten states and priors are
+  unchanged; `cn_grid()` (`max_cn = 5`) is the grid of earlier versions. Results change where a clone has more than 5
+  copies (states, segments, per-cell inherited and confirmed calls of those regions, MEDICC2 input, whose default
+  `cap` is already 8). Normal mode is unchanged.
 # lasco 0.2.1
 
 * Documentation: `vignette("lasco-outputs")` explains the output columns that were only listed or not named: a

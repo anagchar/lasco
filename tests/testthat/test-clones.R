@@ -54,6 +54,28 @@ test_that("cn_grid has the states and labels of the tumour model", {
   expect_false("4:1" %in% cn_grid(4)$state)
 })
 
+test_that("cn_grid(8) adds the amplified states of 6 to 8 copies; the tumour grids reach 8 copies", {
+  g5 = cn_grid(); g8 = cn_grid(8)
+  # the first ten states are the 5-copy grid, unchanged (states, labels, priors); 0:0 stays last
+  expect_equal(g8[cn <= 5], g5)
+  expect_true(all(c("3:3", "4:2", "5:1", "6:0", "6:1", "7:1", "8:0", "4:4", "5:3") %in% g8$state))
+  expect_false(any(c("4:3", "5:4") %in% g8$state))       # near-balanced imbalanced states left out
+  expect_equal(max(g8$cn), 8L)
+  expect_true(all(g8[cn > 5, label] == "amp"))
+  expect_equal(g8$label, state_label(g8$nA, g8$nB, 2L))
+  expect_equal(g8[state == "6:1", f], 6 / 7)
+  expect_equal(g8[state == "6:0", prior], log(0.015))
+  expect_equal(g8[state == "7:1", prior], log(0.015 / 4))
+  expect_true(all(g8[cn > 5, prior] < min(g5[cn > 0, prior])))
+  expect_identical(cn_grid(7)$state, g8[cn <= 7, state])
+  # the tumour defaults: the diploid grid of fit_clone_states() / clone_state_grid(), and the baseline grids
+  expect_equal(lasco:::TUMOUR_MAX_CN, 8L)
+  expect_identical(lasco:::clone_state_grid(2)$state, g8$state)
+  expect_equal(eval(formals(fit_clone_states)$grid)$state, g8$state)
+  expect_equal(max(lasco:::baseline_grid(3)$cn), 8L)
+  expect_equal(max(lasco:::baseline_grid(4)$cn), 9L)        # 2 B + 1 above the cap
+})
+
 test_that("clone_ari is 1 for identical partitions and ~0 for unrelated ones", {
   x = rep(1:3, each = 50)
   expect_equal(clone_ari(x, paste0("k", x)), 1)

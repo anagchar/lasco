@@ -6,7 +6,7 @@
 \usage{
 fit_clone_states(
   profile,
-  grid = cn_grid(),
+  grid = cn_grid(TUMOUR_MAX_CN),
   contrast = seq(0.6, 1, 0.05),
   atten = seq(0.6, 1, 0.05),
   rho = c(0.001, 0.003, 0.01, 0.03),
@@ -77,7 +77,7 @@ overdispersion). The objective is the per-window mixture likelihood over the sta
 \details{
 The baseline B is 2 by default (the diploid baseline of 0.1.x: a near-triploid clone is then fitted on a
 compressed scale). With \code{baseline = "fit"} every clone is fitted at each of \code{baselines} on the grid
-\code{baseline_grid(B)} (all states up to 2 B + 1 copies without the near-balanced imbalanced ones, prior centred on
+\code{baseline_grid(B)} (all states up to max(8, 2 B + 1) copies without the near-balanced imbalanced ones, prior centred on
 B and normalised, so the baselines compare on one likelihood scale; a coarse (c, a) grid, no refinement). A clone
 whose best attenuation \code{a} is above the floor of \code{atten} has allelic information on the scale and takes its best
 baseline, or half of it when that is within \code{ploidy_tol} x windows (a whole-genome doubling of the same profile

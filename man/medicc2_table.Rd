@@ -20,7 +20,7 @@ medicc2_table(
 \item{normal}{name of the normal sample}
 
 \item{cap}{maximal copy number (cn_a, cn_b and their total; MEDICC2's default maximum is 8). Clone states can exceed
-it (the state grid of a clone at baseline B reaches 2 B + 1 copies, amplicons more): clipped values are counted in
+it (the state grid of a clone reaches max(8, 2 B + 1) copies at baseline B, amplicons more): clipped values are counted in
 the attribute \code{n_capped} and a warning says so; raise \code{cap} (and MEDICC2's maximum) to keep them}
 
 \item{chroms}{chromosomes kept}
