@@ -23,7 +23,7 @@ fraction, \code{prior} a log weight used by \code{\link[=fit_clone_states]{fit_c
 transitions of \code{\link[=segment_clone]{segment_clone()}}. With \code{max_cn} above 5 the diploid grid also holds the amplified states of 5 to
 \code{max_cn} copies that it lacks (every nA >= nB except the near-balanced imbalanced ones, |f - 0.5| < 0.1: 3:2, 3:3
 and 5:3 stay, 4:3 goes), label amp, prior weight 0.02 for 5:0 and 3:2, 0.015 at 6 copies, halved for every further
-copy (all below the weights of the ten states). The tumour caller uses \code{cn_grid(8)} (option \code{max_cn}, see
+copy (all below the weights of the ten states). The tumour caller uses \code{cn_grid(max_cn)} (default 8, see
 \code{\link[=clone_defaults]{clone_defaults()}}); the default \code{max_cn = 5} is the grid of earlier versions.
 }
 \details{

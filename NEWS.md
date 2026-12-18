@@ -5,23 +5,24 @@
   high-level amplification of a near-diploid clone (e.g. an 8q amplicon at about 7 copies, log2 1.7 at a major
   fraction of 0.85) was fitted as 4:0 and drawn below its depth. The tumour caller and the clone split pass now use
   `cn_grid(max_cn)` at baseline 2 and grids up to max(`max_cn`, 2 B + 1) copies at other baselines; `max_cn: 5` in the
-  `tumour:` section of the config (or `clone_defaults()`) gives the grids of 0.2.1. The defaults of
-  `fit_clone_states()` (`grid`) and `segment_clone()` are `cn_grid(8)`. `cn_grid(max_cn)` with `max_cn` above 5
-  appends the states of 5 to `max_cn` copies that the diploid grid lacks (5:0, 3:2 and every nA >= nB from 6 copies
-  except the near-balanced imbalanced ones, |f - 0.5| < 0.1; label amp; prior weight 0.02 for 5:0 and 3:2, 0.015 at 6
-  copies, halved per further copy) to the diploid grid, whose ten states and priors are unchanged; `cn_grid()`
-  (`max_cn = 5`) is the grid of earlier versions. The clone parameters (contrast, attenuation, overdispersion) and the
-  baseline scan are still fitted on the grids of 0.2.1 (the ten diploid states; the baseline grids up to max(5, 2 B +
-  1) copies with their prior), so the fitted baselines and parameters do not change; only the state emissions use the
-  larger grid (fitted on the 8-copy grid directly, the contrast of some clones dropped to the floor of its range with
-  inflated states, 6:2 for 3:1). What does change: states, segments and the per-cell inherited and confirmed calls
-  where a clone has 5 or more copies (5:0 and 3:2 are new as well; and the MEDICC2 input, whose default `cap` is
-  already 8); and, through the Viterbi switch weights (normalised over 24 states at baseline 2 instead of 10) and the
-  clone memberships of the EM rounds, which follow the states, segment breakpoints and clone memberships can move
-  elsewhere too (by a few hundred cells per clone in a test tumour). The parameter fit holds while a clone has few
-  windows in states outside the ten diploid ones (15 of 160 windows in a simulation; with twice that the scale is
-  compressed, 7:1 as 5:1, as in 0.2.1). The state emissions and the segmentation take about twice as long at baseline
-  2. Normal mode is unchanged.
+  `tumour:` section of the config (or `clone_defaults()`) gives the grids of 0.2.1. The exported `fit_clone_states()`
+  and `segment_clone()` keep `cn_grid()` as their default grid. `cn_grid(max_cn)` with `max_cn` above 5 appends the
+  states of 5 to `max_cn` copies that the diploid grid lacks (5:0, 3:2 and every nA >= nB from 6 copies except the
+  near-balanced imbalanced ones, |f - 0.5| < 0.1; label amp; prior weight 0.02 for 5:0 and 3:2, 0.015 at 6 copies,
+  halved per further copy) to the diploid grid, whose ten states and priors are unchanged; `cn_grid()` (`max_cn = 5`)
+  is the grid of earlier versions. The clone parameters (contrast, attenuation, overdispersion) and the baseline scan
+  are still fitted on the grids of 0.2.1 (the ten diploid states at baseline 2, the baseline grids up to max(5, 2 B +
+  1) copies with their prior at other baselines), so the fitted baselines and parameters do not change; only the state
+  emissions use the larger grid (fitted on the 8-copy grid directly, the contrast of some clones of a real tumour
+  dropped to the floor of its range with inflated states, 6:2 for 3:1; with 5:0 and 3:2 in the parameter fit its clone
+  discovery changed). What does change: states, segments and the per-cell inherited and confirmed calls where a clone
+  has 5 or more copies (5:0 and 3:2 are new as well; and the MEDICC2 input, whose default `cap` is already 8); and,
+  through the Viterbi switch weights (normalised over 24 states at baseline 2 instead of 10) and the clone memberships
+  of the EM rounds, which follow the states, segment breakpoints and clone memberships can move elsewhere too (by a
+  few hundred cells per clone in a test tumour). The parameter fit holds while few of a clone's windows are in states
+  outside the ten diploid ones (15 of 160 in a simulation); a clone with much of its genome in such states can be
+  fitted on a compressed scale, as in 0.2.1. The state emissions and the segmentation take about twice as long at
+  baseline 2. Normal mode is unchanged.
 
 # lasco 0.2.1
 

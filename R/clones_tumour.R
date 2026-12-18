@@ -185,7 +185,7 @@ check_clone_opts = function(opts) {
   opts$test_allele = match.arg(as.character(opts$test_allele)[1], c("z", "fraction", "centred"))
   opts$same_post = match.arg(as.character(opts$same_post)[1], c("clone", "group"))
   opts$drift_test = match.arg(as.character(opts$drift_test)[1], c("none", "modes", "modes_event"))
-  # ploidy: "fit" or one number in [1, 8] (the baseline grid holds every state up to max(8, 2 B + 1) copies); a number given as
+  # ploidy: "fit" or one number in [1, 8] (the baseline grid holds every state up to max(max_cn, 2 B + 1) copies); a number given as
   # a string (a config file's `ploidy: 2` is coerced to the type of the "fit" default) is taken as that number
   pl = opts$ploidy
   if (is.character(pl) && length(pl) == 1 && !identical(pl, "fit")) {
@@ -601,7 +601,7 @@ tumour_grid = function(opts) cn_grid(opts$max_cn)
 
 # state grid of a clone at baseline B, as fit_clone_states() builds it: `grid` (the diploid grid) at B = 2, else
 # baseline_grid(B) with fit_clone_states()'s default lam / min_df, up to as many copies as `grid` (or 2 B + 1)
-clone_state_grid = function(B, grid = cn_grid(8)) {
+clone_state_grid = function(B, grid) {
   if (!length(B) || !is.finite(B) || abs(B - 2) < 1e-9) grid else baseline_grid(B, max_cn = max(grid$cn))
 }
 
