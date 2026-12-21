@@ -1,4 +1,4 @@
-# lasco (development version)
+# lasco 0.2.2
 
 * **Copy-number heatmap of a tumour-mode run (new `cn_heatmap_data()` and `plot_cn_heatmap()`).** One row per clone
   or per cell on a concatenated genome axis. The fill is the total copy number relative to the chromosome's baseline

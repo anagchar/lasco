@@ -1,7 +1,7 @@
 Package: lasco
 Type: Package
 Title: Single-Cell Copy-Number Calling from Long-Read Single-Cell DNA Data
-Version: 0.2.1.9000
+Version: 0.2.2
 Authors@R: c(person("Luuk", "Harbers", email = "luuk.harbers@vib.be", role = c("aut", "cre")))
 Description: LASCO (Long-read Allele-specific Single-cell Copy number)
     calls copy-number alterations in single cells from SPLONGGET
