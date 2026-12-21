@@ -282,7 +282,7 @@ print.cn_heatmap_data = function(x, ...) {
 #'   to the right, with the same rows and genome axis; `"none"` leaves it out; `"auto"` is `"strip"` up to 60 rows
 #'   and `"panel"` above (a strip needs about 3 pixels per row).
 #' - Calls that are not confirmed (`faded`: the inherited calls at cell level) are drawn 60 % toward white
-#'   (`inherited = "faded"`), like the others (`"full"`), or not at all (`"hide"`).
+#'   (`inherited = "faded"`; a call at the baseline of its layer stays grey), like the others (`"full"`), or not at all (`"hide"`).
 #'
 #' Rows sit at y = n, n - 1, ..., 1 from the top (n rows; the first row of `rows` at y = n) on a continuous y axis with
 #' limits `c(0.5, n + 0.5)` and no expansion, so that a panel with the same convention (e.g. a ggtree tree whose tip
@@ -360,8 +360,10 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
   s[, tkey := as.character(pmax(pmin(tot - base_t, max_cn - 2L), -2L))]
   s[, mkey := fifelse(ploidy == 1L, "1", as.character(pmin(minor, 2L)))]
   s[, f := fade & faded]
-  s[, tfill := paste0("t", tkey, fifelse(f, "f", ""))]
-  s[, mfill := paste0("m", mkey, fifelse(f, "f", ""))]
+  # a call at the baseline stays the neutral grey when faded (a copy-neutral LOH call in the total layer, a gain with
+  # one minor copy in the minor-allele layer): blended toward white it would read as a pale streak
+  s[, tfill := paste0("t", tkey, fifelse(f & tkey != "0", "f", ""))]
+  s[, mfill := paste0("m", mkey, fifelse(f & mkey != "1", "f", ""))]
 
   tcols = hm_total_colours(max_cn)
   mcols = hm_minor_colours()

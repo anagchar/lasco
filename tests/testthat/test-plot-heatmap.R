@@ -302,3 +302,13 @@ test_that("plot_cells.R writes the heatmaps of a tumour run, not with --heatmap 
   expect_true(any(grepl("--heatmap must be auto, strip, panel, none or off", log3, fixed = TRUE)))
   expect_true(any(grepl("Usage: plot_cells.R --run", log3, fixed = TRUE)))
 })
+
+test_that("plot_cn_heatmap: a faded call at the baseline of a layer stays the neutral grey", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  tb = data.table(row = c("r1", "r2"), chrom = "chr1", start = 0, end = 10e6, major = c(2, 2), minor = c(0, 1), faded = TRUE)
+  p = plot_cn_heatmap(tb, loh = "none", raster = FALSE)
+  tl = layer_of(p, "GeomRect")
+  expect_identical(fill_at(p, tl, 5e6, 2), toupper(HM_NEUTRAL))             # r1, 2:0: total at the baseline
+  expect_identical(fill_at(p, tl, 5e6, 1), toupper(hm_blend("#fbcdb4")))    # r2, 2:1: a faded gain
+})

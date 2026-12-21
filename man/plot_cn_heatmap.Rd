@@ -57,7 +57,7 @@ the lower 30 \% of each row, only where the minor allele differs from the baseli
 to the right, with the same rows and genome axis; \code{"none"} leaves it out; \code{"auto"} is \code{"strip"} up to 60 rows
 and \code{"panel"} above (a strip needs about 3 pixels per row).
 \item Calls that are not confirmed (\code{faded}: the inherited calls at cell level) are drawn 60 \% toward white
-(\code{inherited = "faded"}), like the others (\code{"full"}), or not at all (\code{"hide"}).
+(\code{inherited = "faded"}; a call at the baseline of its layer stays grey), like the others (\code{"full"}), or not at all (\code{"hide"}).
 }
 }
 \details{
