@@ -1,5 +1,17 @@
 # lasco (development version)
 
+* **Copy-number heatmap: optional white space between rows and a full minor-allele strip under a line (new
+  arguments `row_gap` and `strip_line` of `plot_cn_heatmap()`).** Nothing changes by default (`row_gap = 0`,
+  `strip_line = NA`). `row_gap` separates the rows by white space, as a fraction of the row height; the rows stay
+  centred on the same y positions, so a tree put beside the heatmap still lines up, and the minor-allele panel
+  (`loh = "panel"`) and the annotation bars shrink with them. With a colour for `strip_line` and the strip
+  (`loh = "strip"`), a thin line of that colour separates each row's total copy number from its strip, and the strip
+  becomes a band across all diploid chromosomes of every row, whether a segment covers them or not (at cell level only
+  the calls have segments): neutral grey where the minor allele has one copy or there is no segment, with the total
+  above it. On haploid chromosomes (new element `haploid` of `cn_heatmap_data()`: those on which all segments have
+  ploidy 1) and under segments with ploidy 1 there is no band and no line, and the total fills the row. For the
+  spaced look pass `row_gap = 0.15, strip_line = "white"`.
+
 # lasco 0.2.2
 
 * **Copy-number heatmap of a tumour-mode run (new `cn_heatmap_data()` and `plot_cn_heatmap()`).** One row per clone

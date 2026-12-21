@@ -113,8 +113,8 @@ hm_clone_order = function(res, clones) {
 #' @param haploid chromosomes with a baseline of one copy (default: from the segments' `ploidy`)
 #' @return object of class `cn_heatmap_data`: a list with `segments` (data.table row, chrom, start, end, major, minor,
 #'   ploidy, faded), `rows` (data.table row, group, in drawing order from the top; at clone level also `n_cells`, the
-#'   assigned cells), `genome` (chrom, len, offset, mid, shade: a concatenated genome axis) and `level` ("clone",
-#'   "cell" or "table")
+#'   assigned cells), `genome` (chrom, len, offset, mid, shade: a concatenated genome axis), `level` ("clone",
+#'   "cell" or "table") and `haploid` (the chromosomes on which all clone or table segments have ploidy 1)
 #' @seealso [plot_cn_heatmap()]
 #' @export
 cn_heatmap_data = function(x, level = c("clone", "cell"), cells = NULL, min_frag = 0, haploid = NULL) {
@@ -202,9 +202,28 @@ cn_heatmap_data = function(x, level = c("clone", "cell"), cells = NULL, min_frag
     segs = calls[order(-(end - start), match(cell, ord))][, .(row = cell, chrom, start, end, major, minor, ploidy,
                                                               faded = source == "inherited")]
   }
-  structure(list(segments = segs[], rows = rows[], genome = genome, level = level), class = "cn_heatmap_data")
+  structure(list(segments = segs[], rows = rows[], genome = genome, level = level, haploid = hm_haploid(sg)),
+            class = "cn_heatmap_data")
 }
 utils::globalVariables(c("major", "minor", "faded", "group", "n_frag", "qc", "assigned", "dbl", "w", "key", "reportable"))
+
+# haploid chromosomes: those on which all segments have ploidy 1. At cell level from the clone segments, so that a
+# chromosome without any call still has its baseline
+hm_haploid = function(segs) {
+  h = as.data.table(segs)[, .(hap = all(ploidy == 1L)), by = chrom]
+  h[hap == TRUE, as.character(chrom)]
+}
+utils::globalVariables("hap")
+
+# the parts of the intervals `a` (gx0, gx1) not covered by the intervals `h`, merged where they touch
+hm_minus = function(a, h) {
+  x = sort(unique(c(a$gx0, a$gx1, h$gx0, h$gx1)))
+  m = (x[-1] + x[-length(x)]) / 2
+  inside = function(d) vapply(m, function(v) any(d$gx0 < v & d$gx1 > v), logical(1))
+  r = rle(inside(a) & !inside(h))
+  e = cumsum(r$lengths)
+  data.table(gx0 = x[e - r$lengths + 1], gx1 = x[e + 1])[r$values]
+}
 
 # cells in Ward.D2 order of their signed call profiles (`calls`: cell, key, w). Cells with the same profile are
 # clustered once (hclust `members`) and kept together, in the order of `cells` (here by decreasing n_frag)
@@ -256,8 +275,8 @@ hm_from_table = function(x, haploid = NULL, where = "cn_heatmap_data") {
   segs = segs[order(-(end - start))]
   grp = if ("group" %in% names(d)) as.character(d$group[match(lev, as.character(d$row))]) else lev
   rows = data.table(row = lev, group = grp)
-  structure(list(segments = segs[], rows = rows[], genome = hm_genome(segs), level = "table", has_group = "group" %in% names(d)),
-            class = "cn_heatmap_data")
+  structure(list(segments = segs[], rows = rows[], genome = hm_genome(segs), level = "table", has_group = "group" %in% names(d),
+                 haploid = hm_haploid(segs)), class = "cn_heatmap_data")
 }
 
 #' @export
@@ -280,18 +299,25 @@ print.cn_heatmap_data = function(x, ...) {
 #'   baseline.
 #' - LOH layer (`loh`): the copies of the minor allele relative to the baseline's (1; on haploid chromosomes there is
 #'   none and the layer stays neutral): 0 copies (loss of heterozygosity) black, 2 or more green. `"strip"` draws it in
-#'   the lower 30 % of each row, only where the minor allele differs from the baseline; `"panel"` as a second heatmap
-#'   to the right, with the same rows and genome axis; `"none"` leaves it out; `"auto"` is `"strip"` up to 60 rows
+#'   the lower 30 % of each row, only where the minor allele differs from the baseline; with a line colour
+#'   `strip_line`, the strip becomes a band across all diploid chromosomes of every row, whether or not a segment
+#'   covers them (neutral grey where the minor allele has one copy or there is no segment), with the total copy number
+#'   above it and the line in between; on haploid chromosomes (those of the data's `haploid`) and under segments with
+#'   ploidy 1 there is no band and no line, and the total fills the row. `"panel"` draws it as a second heatmap to the
+#'   right, with the same rows and genome axis; `"none"` leaves it out; `"auto"` is `"strip"` up to 60 rows
 #'   and `"panel"` above (a strip needs about 3 pixels per row).
 #' - Calls that are not confirmed (`faded`: the inherited calls at cell level) are drawn 60 % toward white
 #'   (`inherited = "faded"`; a call at the baseline of its layer stays grey), like the others (`"full"`), or not at all (`"hide"`).
 #'
 #' Rows sit at y = n, n - 1, ..., 1 from the top (n rows; the first row of `rows` at y = n) on a continuous y axis with
 #' limits `c(0.5, n + 0.5)` and no expansion, so that a panel with the same convention (e.g. a ggtree tree whose tip
-#' order matches) aligns with it when patchwork puts it to the left. Clone and table rows are labelled on the y axis
-#' (`row_labels`, default up to 60 rows). Cell rows carry no labels but an annotation bar on the left coloured by their
-#' group (clone), with thin lines at the group boundaries; a table with a `group` column gets the same bar. Chromosome
-#' labels drop the "chr" prefix and skip labels that would overlap.
+#' order matches) aligns with it when patchwork puts it to the left. `row_gap` leaves white space between neighbouring
+#' rows: each row is drawn from y - 0.5 + row_gap / 2 to y + 0.5 - row_gap / 2, in the heatmaps and the annotation
+#' bars alike. The defaults (`row_gap = 0`, `strip_line = NA`) draw the figure of lasco 0.2.2; `row_gap = 0.15,
+#' strip_line = "white"` gives rows separated by white space with a full strip band under a white line. Clone and
+#' table rows are labelled on the y axis (`row_labels`, default up to 60 rows). Cell rows carry no labels but an
+#' annotation bar on the left coloured by their group (clone), with thin lines at the group boundaries; a table with a
+#' `group` column gets the same bar. Chromosome labels drop the "chr" prefix and skip labels that would overlap.
 #'
 #' A table of segments has columns `row`, `chrom`, `start`, `end` and the copy numbers: `major` + `minor`, `cn_a` +
 #' `cn_b` (either order), or `state` ("a:b"); optionally `ploidy` (1 or 2; default 2, or `haploid` passed in `...`),
@@ -311,13 +337,19 @@ print.cn_heatmap_data = function(x, ...) {
 #' @param row_labels label the rows on the y axis (NULL: at clone and table level with up to 60 rows)
 #' @param base_size base font size
 #' @param raster rasterise the cell-level rectangles (ggrastr)
+#' @param row_gap white space between neighbouring rows, as a fraction of the row height (0 to 0.9; default 0: none);
+#'   meant for heatmaps with few rows: above 60 rows the chromosome lines and annotation bars are drawn as without a gap
+#' @param strip_line colour of a line between the total copy number and the minor-allele strip, which then becomes a
+#'   full band on diploid chromosomes (`NA`, the default, or NULL: no line, the strip only where the minor allele
+#'   differs from one copy); ignored without the strip
 #' @param ... passed to [cn_heatmap_data()] when `x` is not a `cn_heatmap_data` object (e.g. `level = "cell"`,
 #'   `min_frag`, `haploid`)
 #' @return a ggplot (a single panel) or a patchwork object
 #' @seealso [cn_heatmap_data()]
 #' @export
 plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherited = c("faded", "full", "hide"), max_cn = 8,
-                           chroms = NULL, annotate = NULL, row_labels = NULL, base_size = 11, raster = TRUE, ...) {
+                           chroms = NULL, annotate = NULL, row_labels = NULL, base_size = 11, raster = TRUE, row_gap = 0,
+                           strip_line = NA, ...) {
   loh = match.arg(loh)
   inherited = match.arg(inherited)
   need_plot_pkgs("plot_cn_heatmap")
@@ -329,7 +361,16 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
   rows = hd$rows
   n = nrow(rows)
   if (!n) stop("plot_cn_heatmap: no rows to draw", call. = FALSE)
-  if (loh == "auto") loh = if (n <= 60) "strip" else "panel"
+  few_rows = n <= 60
+  if (loh == "auto") loh = if (few_rows) "strip" else "panel"
+  if (!(is.numeric(row_gap) && length(row_gap) == 1 && !is.na(row_gap) && row_gap >= 0 && row_gap <= 0.9))
+    stop("plot_cn_heatmap: `row_gap` must be one number from 0 to 0.9", call. = FALSE)
+  no_line = is.null(strip_line) || (length(strip_line) == 1 && is.na(strip_line))
+  if (!no_line && !(is.character(strip_line) && length(strip_line) == 1 &&
+                    !inherits(try(grDevices::col2rgb(strip_line), silent = TRUE), "try-error")))
+    stop("plot_cn_heatmap: `strip_line` must be one colour, NA or NULL", call. = FALSE)
+  # half the drawn height of a row: rows stay centred on 1..n, so that panels beside them (a tree) still line up
+  half = (1 - row_gap) / 2
   cell_like = hd$level == "cell"
   show_group = cell_like || isTRUE(hd$has_group)
   if (is.null(row_labels)) row_labels = !cell_like && n <= 60
@@ -371,18 +412,22 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
   mcols = hm_minor_colours()
   fills = c(stats::setNames(tcols, paste0("t", names(tcols))), stats::setNames(hm_blend(tcols), paste0("t", names(tcols), "f")),
             stats::setNames(mcols, paste0("m", names(mcols))), stats::setNames(hm_blend(mcols), paste0("m", names(mcols), "f")),
-            bg = HM_NEUTRAL)
+            bg = HM_NEUTRAL, white = "white")
   hap = any(s$ploidy == 1L)
   t_title = if (hap) "Total copy number (one copy less on haploid chromosomes)" else "Total copy number"
   aes = ggplot2::aes
   lay = function(l) if (rast) ggrastr::rasterise(l, dpi = 300) else l
-  rects = function(d, fill_col, ymin_off = -0.5, ymax_off = 0.5)
+  rects = function(d, fill_col, ymin_off = -half, ymax_off = half)
     d[, .(gx0, gx1, y0 = y + ymin_off, y1 = y + ymax_off, k = get(fill_col))]
   # one layer per heatmap: the neutral background, then the segments in drawing order (and the strip). A single layer
   # rasterises to an opaque image (separate layers rasterise on a transparent background, which leaves dark fringes
   # at the antialiased edges of the rectangles); `show.legend` (fill) draws every key of the scale (ggplot2 >= 3.5
-  # draws by default only the keys of the values in the layer)
-  bg = data.table(gx0 = 0, gx1 = glen, y0 = 0.5, y1 = n + 0.5, k = "bg")
+  # draws by default only the keys of the values in the layer). With a row gap the background is a white panel and
+  # one neutral rectangle per row, so that the gaps stay white and the layer opaque
+  bg = if (row_gap > 0) {
+    rbind(data.table(gx0 = 0, gx1 = glen, y0 = 0.5, y1 = n + 0.5, k = "white"),
+          data.table(gx0 = 0, gx1 = glen, y0 = seq_len(n) - half, y1 = seq_len(n) + half, k = "bg"))
+  } else data.table(gx0 = 0, gx1 = glen, y0 = 0.5, y1 = n + 0.5, k = "bg")
   heat_layer = function(...)
     lay(ggplot2::geom_rect(data = rbind(bg, ...), aes(xmin = gx0, xmax = gx1, ymin = y0, ymax = y1, fill = k), colour = NA,
                            show.legend = c(fill = TRUE)))
@@ -392,7 +437,13 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
     i = which(gr[-1] != gr[-n])
     n - i + 0.5
   } else numeric()
-  deco = list(ggplot2::geom_vline(xintercept = g$offset[-1], colour = "grey20", linewidth = 0.25),
+  # chromosome boundaries; with a row gap one segment per row, not across the gaps
+  # (only up to 60 rows: above, the gaps are below a pixel and per-row vector lines would only inflate a PDF)
+  vl = if (row_gap > 0 && few_rows && nrow(g) > 1) {
+    CJ(x = g$offset[-1], y = seq_len(n))[, .(x, y0 = y - half, y1 = y + half)]
+  }
+  deco = list(if (is.null(vl)) ggplot2::geom_vline(xintercept = g$offset[-1], colour = "grey20", linewidth = 0.25) else
+                ggplot2::geom_segment(data = vl, aes(x = x, xend = x, y = y0, yend = y1), colour = "grey20", linewidth = 0.25),
               if (length(bnd)) ggplot2::geom_hline(yintercept = bnd, colour = "black", linewidth = 0.3))
   ylab = rev(rows$row)
   yscale = ggplot2::scale_y_continuous(limits = c(0.5, n + 0.5), expand = c(0, 0), breaks = if (row_labels) seq_len(n) else NULL,
@@ -408,8 +459,37 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
 
   # total copy number (with the strip)
   tkeys = names(tcols)
-  strip = if (loh == "strip") rects(s[ploidy == 2L & minor != 1L], "mfill", -0.5, -0.2)
-  p_tot = ggplot2::ggplot() + heat_layer(rects(s, "tfill"), strip)
+  # the strip, in the lower 30 % of the drawn row. Without a line (the default) as in 0.2.2: the minor allele only
+  # where it differs from one copy, over the totals. With a line, a band in every row across all diploid chromosomes,
+  # independent of the segments (cell rows have segments only where a cell has a call): neutral, under the
+  # minor-allele colours of the diploid segments, whose totals fill the part above it. Haploid chromosomes (all their
+  # segments ploidy 1) have no band and no line; a ploidy-1 segment elsewhere fills its row and cuts the line
+  strip_top = -half + 0.3 * (1 - row_gap)
+  if (loh == "strip" && !no_line) {
+    hap_chr = if (!is.null(hd$haploid)) hd$haploid else hm_haploid(hd$segments)
+    r = rle(!g$chrom %in% hap_chr)
+    e = cumsum(r$lengths)
+    runs = data.table(gx0 = g$offset[e - r$lengths + 1], gx1 = g$offset[e] + g$len[e])[r$values]
+    yb = rep(seq_len(n), each = nrow(runs))
+    band = runs[rep(seq_len(.N), n)][, .(gx0, gx1, y0 = yb - half, y1 = yb + strip_top, k = "bg")]
+    totals = rbind(rects(s[ploidy == 2L], "tfill", strip_top, half), rects(s[ploidy == 1L], "tfill"))
+    p_tot = ggplot2::ggplot() + heat_layer(band, totals, rects(s[ploidy == 2L], "mfill", -half, strip_top))
+    ln = band[, .(gx0, gx1, y = y1)]
+    holes = s[ploidy == 1L & !chrom %in% hap_chr, .(gx0, gx1, y = y + strip_top)]
+    if (nrow(holes)) {
+      cut = unique(holes$y)
+      ln = rbind(ln[!y %in% cut], rbindlist(lapply(cut, function(yy)
+        hm_minus(ln[y == yy], holes[y == yy])[, y := yy])))
+    }
+    if (nrow(ln))
+      # one vector segment per row: rasterised with the heatmap above 60 rows
+      p_tot = p_tot + (if (few_rows) identity else lay)(
+        ggplot2::geom_segment(data = ln, aes(x = gx0, xend = gx1, y = y, yend = y), colour = strip_line, linewidth = 0.3,
+                              show.legend = FALSE))
+  } else {
+    strip = if (loh == "strip") rects(s[ploidy == 2L & minor != 1L], "mfill", -half, strip_top)
+    p_tot = ggplot2::ggplot() + heat_layer(rects(s, "tfill"), strip)
+  }
   if (loh == "strip") {
     # the legend of the strip: an invisible point layer on the colour aesthetic (the heatmap layer draws its keys too,
     # hence their fill)
@@ -453,10 +533,14 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
       lev = unique(stats::na.omit(b$value))
       cols = hm_bar_colours(lev)
       ttl = b$title[1]
-      # one rectangle per run of rows with the same value
-      r = rle(match(b$value, names(cols), nomatch = 0L))
+      # one rectangle per run of rows with the same value; with a row gap (up to 60 rows) one per row, aligned with the
+      # heatmap rows
+      vk = match(b$value, names(cols), nomatch = 0L)
+      per_row = row_gap > 0 && few_rows
+      r = if (per_row) list(lengths = rep(1L, n), values = vk) else rle(vk)
       e = cumsum(r$lengths)
-      b = data.table(y0 = n - e + 0.5, y1 = n - (e - r$lengths) + 0.5,
+      hb = if (per_row) half else 0.5
+      b = data.table(y0 = n - e + 1 - hb, y1 = n - (e - r$lengths) + hb,
                      value = factor(names(cols)[fifelse(r$values == 0L, NA_integer_, r$values)], levels = names(cols)))
       ggplot2::ggplot(b) +
         ggplot2::geom_rect(aes(xmin = 0, xmax = 1, ymin = y0, ymax = y1, fill = value), colour = NA, show.legend = c(fill = TRUE)) +

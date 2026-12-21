@@ -26,8 +26,8 @@ cn_heatmap_data(
 \value{
 object of class \code{cn_heatmap_data}: a list with \code{segments} (data.table row, chrom, start, end, major, minor,
 ploidy, faded), \code{rows} (data.table row, group, in drawing order from the top; at clone level also \code{n_cells}, the
-assigned cells), \code{genome} (chrom, len, offset, mid, shade: a concatenated genome axis) and \code{level} ("clone",
-"cell" or "table")
+assigned cells), \code{genome} (chrom, len, offset, mid, shade: a concatenated genome axis), \code{level} ("clone",
+"cell" or "table") and \code{haploid} (the chromosomes on which all clone or table segments have ploidy 1)
 }
 \description{
 Collects the segments and rows that \code{\link[=plot_cn_heatmap]{plot_cn_heatmap()}} draws, from a tumour-mode result.

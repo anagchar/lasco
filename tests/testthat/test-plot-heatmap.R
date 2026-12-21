@@ -42,13 +42,21 @@ fill_at = function(p, layer, x, y) {
   d = ggplot2::layer_data(p, layer)
   toupper(utils::tail(d$fill[d$xmin <= x & d$xmax > x & d$ymin < y & d$ymax > y], 1))
 }
-# the strip rectangles of a layer (0.3 rows high)
-strip_of = function(p, layer) {
+# the strip rectangles of a layer (30 % of the drawn row height, 1 - the row gap)
+strip_of = function(p, layer, gap = 0) {
   d = ggplot2::layer_data(p, layer)
-  d[abs(d$ymax - d$ymin - 0.3) < 1e-9, ]
+  d[abs(d$ymax - d$ymin - 0.3 * (1 - gap)) < 1e-9, ]
 }
 # index of the first layer of a ggplot whose geom is `geom`
 layer_of = function(p, geom = "GeomRect") which(vapply(p$layers, function(l) inherits(l$geom, geom), logical(1)))[1]
+# the colours of the segment layers of a ggplot, and the data of the segment layer of colour `col` (the strip line)
+seg_cols = function(p) unlist(lapply(which(vapply(p$layers, function(l) inherits(l$geom, "GeomSegment"), logical(1))),
+                                     function(i) unique(ggplot2::layer_data(p, i)$colour)))
+line_of = function(p, col = "white") {
+  i = which(vapply(seq_along(p$layers), function(i) inherits(p$layers[[i]]$geom, "GeomSegment") &&
+                     identical(unique(ggplot2::layer_data(p, i)$colour), col), logical(1)))
+  if (length(i)) ggplot2::layer_data(p, i[1])
+}
 n_rect_layers = function(p) sum(vapply(p$layers, function(l) inherits(l$geom, "GeomRect"), logical(1)))
 
 test_that("cn_heatmap_data, clone level: clones by assigned cells with the normal clone last, major / minor, haploid chrX", {
@@ -311,6 +319,256 @@ test_that("plot_cn_heatmap: a faded call at the baseline of a layer stays the ne
   tl = layer_of(p, "GeomRect")
   expect_identical(fill_at(p, tl, 5e6, 2), toupper(HM_NEUTRAL))             # r1, 2:0: total at the baseline
   expect_identical(fill_at(p, tl, 5e6, 1), toupper(hm_blend("#fbcdb4")))    # r2, 2:1: a faded gain
+})
+
+test_that("plot_cn_heatmap: the defaults draw the 0.2.2 figure", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  hd = cn_heatmap_data(hm_result())
+  expect_identical(utils::tail(names(formals(plot_cn_heatmap)), 5), c("base_size", "raster", "row_gap", "strip_line", "..."))
+  expect_identical(formals(plot_cn_heatmap)$row_gap, 0)
+  expect_identical(formals(plot_cn_heatmap)$strip_line, NA)
+  # the rectangles of 0.2.2: one background, the totals over the full row in drawing order (longest first), the strip
+  # (y - 0.5 to y - 0.2) only where the minor allele of a diploid segment differs from one copy
+  s = copy(hd$segments)[order(-(end - start))]
+  s[, y := 4 - match(row, hd$rows$row)][, off := c(chr1 = 0, chr2 = 100e6, chrX = 180e6)[chrom]]
+  tcol = hm_total_colours(8)
+  s[, tf := tcol[as.character(pmax(pmin(major + minor - fifelse(ploidy == 1L, 1L, 2L), 6L), -2L))]]
+  st = s[ploidy == 2L & minor != 1L]
+  exp = rbind(data.table(xmin = 0, xmax = 240e6, ymin = 0.5, ymax = 3.5, fill = HM_NEUTRAL),
+              s[, .(xmin = off + start, xmax = off + end, ymin = y - 0.5, ymax = y + 0.5, fill = tf)],
+              st[, .(xmin = off + start, xmax = off + end, ymin = y - 0.5, ymax = y - 0.2,
+                     fill = hm_minor_colours()[as.character(pmin(minor, 2L))])])
+  p = plot_cn_heatmap(hd, loh = "strip")
+  d = as.data.table(ggplot2::layer_data(p, layer_of(p, "GeomRect")))[, .(xmin, xmax, ymin, ymax, fill)]
+  expect_equal(d, exp, ignore_attr = TRUE)
+  expect_true(is.na(layer_of(p, "GeomSegment")))                    # no strip line, no per-row chromosome lines
+  expect_equal(ggplot2::layer_data(p, layer_of(p, "GeomVline"))$xintercept, c(100e6, 180e6))
+  expect_identical(n_rect_layers(p), 1L)
+})
+
+test_that("plot_cn_heatmap: white space between rows and the arguments checked", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  hd = cn_heatmap_data(hm_result())
+  rect_at = function(p, x, y) {                       # the last rectangle of the heatmap layer drawn at (x, y)
+    d = ggplot2::layer_data(p, layer_of(p, "GeomRect"))
+    utils::tail(d[d$xmin <= x & d$xmax > x & d$ymin < y & d$ymax > y, ], 1)
+  }
+  # a gap of 0.15: C2 (y = 3) chr1 drawn from 2.575 to 3.425, the y limits unchanged
+  p = plot_cn_heatmap(hd, loh = "none", row_gap = 0.15)
+  expect_equal(unlist(rect_at(p, 25e6, 3)[, c("ymin", "ymax")]), c(ymin = 2.575, ymax = 3.425))
+  expect_equal(ggplot2::ggplot_build(p)$layout$panel_params[[1]]$y.range, c(0.5, 3.5))
+  expect_identical(n_rect_layers(p), 1L)
+  # the background: a white panel and one neutral rectangle per row, so that the gaps are white
+  d = ggplot2::layer_data(p, layer_of(p, "GeomRect"))
+  expect_identical(d$fill[1], "white")
+  expect_equal(c(d$ymin[1], d$ymax[1]), c(0.5, 3.5))
+  bg = d[toupper(d$fill) == toupper(HM_NEUTRAL) & d$xmin == 0 & d$xmax == 240e6, ]
+  expect_equal(sort(bg$ymin), 1:3 - 0.425)
+  expect_identical(nrow(d), 1L + 3L + nrow(hd$segments))
+  expect_identical(fill_at(p, layer_of(p, "GeomRect"), 25e6, 2.5), "WHITE")               # in the gap
+  # chromosome lines: one segment per row and boundary, not across the gaps
+  expect_true(is.na(layer_of(p, "GeomVline")))
+  vl = ggplot2::layer_data(p, layer_of(p, "GeomSegment"))
+  expect_identical(nrow(vl), 2L * 3L)
+  expect_equal(sort(unique(vl$x)), c(100e6, 180e6))
+  expect_true(all(abs(vl$yend - vl$y - 0.85) < 1e-9))
+  # the default, no gap: the extents, background and chromosome lines of 0.2.2
+  p0 = plot_cn_heatmap(hd, loh = "none")
+  expect_equal(unlist(rect_at(p0, 25e6, 3)[, c("ymin", "ymax")]), c(ymin = 2.5, ymax = 3.5))
+  d0 = ggplot2::layer_data(p0, layer_of(p0, "GeomRect"))
+  expect_identical(nrow(d0), 1L + nrow(hd$segments))
+  expect_equal(c(d0$ymin[1], d0$ymax[1]), c(0.5, 3.5))
+  expect_false(is.na(layer_of(p0, "GeomVline")))
+  # another gap
+  p4 = plot_cn_heatmap(hd, loh = "none", row_gap = 0.4)
+  expect_equal(unlist(rect_at(p4, 120e6, 2)[, c("ymin", "ymax")]), c(ymin = 1.7, ymax = 2.3))
+  # argument checks
+  # above 60 rows the chromosome lines and annotation bars are drawn as without a gap (one vline per boundary, bars
+  # merged by runs of rows), the heatmap rows still with it; up to 60 rows per row
+  many = function(k) data.table(row = rep(sprintf("r%02d", seq_len(k)), 2), chrom = rep(c("chr1", "chr2"), each = k),
+                                start = 0, end = 1e6, major = 3, minor = 1, group = rep(c("x", "y"), c(10, k - 10)))
+  for (k in c(60L, 61L)) {
+    pk = plot_cn_heatmap(many(k), loh = "none", row_gap = 0.15, raster = FALSE)
+    hk = pk[[2]]
+    dk = ggplot2::layer_data(hk, layer_of(hk, "GeomRect"))
+    expect_true(all(abs(dk$ymax - dk$ymin - 0.85) < 1e-9 | dk$fill == "white"))
+    gb = ggplot2::layer_data(pk[[1]], 1)
+    if (k == 60L) {
+      expect_true(is.na(layer_of(hk, "GeomVline")))
+      expect_identical(nrow(ggplot2::layer_data(hk, layer_of(hk, "GeomSegment"))), k)
+      expect_identical(nrow(gb), k)
+    } else {
+      expect_equal(ggplot2::layer_data(hk, layer_of(hk, "GeomVline"))$xintercept, 1e6)
+      expect_true(is.na(layer_of(hk, "GeomSegment")))
+      expect_identical(nrow(gb), 2L)
+      expect_equal(sort(c(gb$ymin, gb$ymax)), c(0.5, k - 10 + 0.5, k - 10 + 0.5, k + 0.5))
+    }
+  }
+  # the strip line, one vector segment per row, is rasterised with the heatmap above 60 rows (ggrastr wraps a layer
+  # in a child with its own draw_geom)
+  if (lasco:::raster_ok()) {
+    own_draw = function(l) exists("draw_geom", envir = l, inherits = FALSE)
+    for (k in c(60L, 61L)) {
+      ps = plot_cn_heatmap(many(k)[, -"group"], loh = "strip", row_gap = 0.15, strip_line = "white")
+      expect_identical(own_draw(ps$layers[[layer_of(ps, "GeomRect")]]), k > 60L)
+      expect_identical(own_draw(ps$layers[[layer_of(ps, "GeomSegment")]]), k > 60L)
+    }
+  }
+  for (bad in list(NULL, -0.1, 0.95, c(0.1, 0.2), "a", NA_real_))
+    expect_error(plot_cn_heatmap(hd, row_gap = bad), "`row_gap` must be one number from 0 to 0.9")
+  for (bad in list(3, c("white", "black"), "notacolour"))
+    expect_error(plot_cn_heatmap(hd, strip_line = bad), "`strip_line` must be one colour, NA or NULL")
+})
+
+test_that("plot_cn_heatmap: the full strip band, the line above it, and the gap in the panel and the annotation bars", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  # r1: a gain with one minor copy on chr1, haploid chrX 2:0; r2: LOH on chr1, nothing on chrX
+  tb = data.table(row = c("r1", "r1", "r2"), chrom = c("chr1", "chrX", "chr1"), start = 0, end = c(10e6, 5e6, 10e6),
+                  major = c(3, 2, 2), minor = c(1, 0, 0), ploidy = c(2L, 1L, 2L))
+  p = plot_cn_heatmap(tb, loh = "strip", row_gap = 0.15, strip_line = "white")
+  tl = layer_of(p, "GeomRect")
+  ds = strip_of(p, tl, gap = 0.15)
+  # per row the neutral band over chr1, then one strip rectangle per diploid segment: neutral under the gain (minor 1),
+  # black under the LOH; none on chrX
+  expect_identical(nrow(ds), 2L + 2L)
+  expect_true(all(ds$xmax <= 10e6))
+  expect_identical(toupper(ds$fill[ds$ymin > 1.5]), rep(toupper(HM_NEUTRAL), 2))
+  expect_identical(toupper(ds$fill[ds$ymin < 1.5]), c(toupper(HM_NEUTRAL), "#111111"))   # band first, LOH on top
+  expect_equal(sort(unique(ds$ymin)), c(1, 2) - 0.425)
+  expect_equal(sort(unique(ds$ymax)), c(1, 2) - 0.425 + 0.255)
+  expect_identical(fill_at(p, tl, 5e6, 2), toupper(hm_total_colours(8)[["2"]]))          # r1 chr1 3:1: the gain above it
+  expect_identical(fill_at(p, tl, 12e6, 1.7), toupper(hm_total_colours(8)[["1"]]))       # r1 chrX: the total fills the row
+  # the line: white, at the top of the band of each row, over the diploid chromosomes only
+  ln = line_of(p, "white")
+  expect_identical(nrow(ln), 2L)
+  expect_equal(sort(ln$y), c(1, 2) - 0.425 + 0.255)
+  expect_equal(ln$yend, ln$y)
+  expect_equal(unique(c(ln$x, ln$xend)), c(0, 10e6))
+  expect_identical(nrow(line_of(plot_cn_heatmap(tb, loh = "strip", strip_line = "red"), "red")), 2L)
+  expect_false("white" %in% seg_cols(plot_cn_heatmap(tb, loh = "strip", strip_line = NA)))
+  expect_false("white" %in% seg_cols(plot_cn_heatmap(tb, loh = "strip", strip_line = NULL)))
+  expect_false("white" %in% seg_cols(plot_cn_heatmap(tb, loh = "none")))
+  # one line per row over the run of diploid chromosomes (chr1 and chr2), whatever the segments
+  lc = line_of(plot_cn_heatmap(cn_heatmap_data(hm_result()), loh = "strip", strip_line = "white"), "white")
+  expect_identical(nrow(lc), 3L)
+  expect_true(all(lc$x == 0 & lc$xend == 180e6))
+  # the defaults: the strip only under the LOH, in the lower 30 % of the row, no line
+  p0 = plot_cn_heatmap(tb, loh = "strip")
+  d0 = strip_of(p0, layer_of(p0, "GeomRect"))
+  expect_equal(c(d0$ymin, d0$ymax), c(0.5, 0.8))
+  expect_true(is.na(layer_of(p0, "GeomSegment")))
+  # a gap without a line: the strip of 0.2.2 in the lower 30 % of the drawn row
+  pg = plot_cn_heatmap(tb, loh = "strip", row_gap = 0.15)
+  dg = strip_of(pg, layer_of(pg, "GeomRect"), gap = 0.15)
+  expect_equal(c(dg$ymin, dg$ymax), c(0.575, 0.83))
+  expect_identical(toupper(dg$fill), "#111111")
+  expect_identical(fill_at(pg, layer_of(pg, "GeomRect"), 5e6, 1.8), toupper(hm_total_colours(8)[["2"]]))   # total over the row
+  expect_false("white" %in% seg_cols(pg))
+  # the panel: the minor-allele rectangles shrink with the gap
+  pm = plot_cn_heatmap(tb, loh = "panel", row_gap = 0.15)[[2]]
+  dm = ggplot2::layer_data(pm, layer_of(pm, "GeomRect"))
+  dm = dm[toupper(dm$fill) == "#111111", ]
+  expect_equal(c(dm$ymin, dm$ymax), c(0.575, 1.425))
+  # the annotation bars: one rectangle per row, as high as the heatmap rows
+  hd = cn_heatmap_data(hm_result(), level = "cell")
+  n = nrow(hd$rows)
+  an = data.frame(row = hd$rows$row, batch = rep(c("x", "y"), length.out = n))
+  pa = plot_cn_heatmap(hd, loh = "none", raster = FALSE, annotate = an, row_gap = 0.15)
+  for (i in 1:2) {
+    gb = ggplot2::layer_data(pa[[i]], 1)
+    expect_identical(nrow(gb), n)
+    expect_equal(sort(gb$ymin), seq_len(n) - 0.425)
+    expect_equal(sort(gb$ymax), seq_len(n) + 0.425)
+  }
+  hl = ggplot2::layer_data(pa[[3]], layer_of(pa[[3]], "GeomHline"))                    # group boundaries stay
+  expect_equal(sort(hl$yintercept), sort(n - cumsum(rle(hd$rows$group)$lengths)[-5] + 0.5))
+  expect_s3_class(patchwork::patchworkGrob(pa), "gtable")
+})
+
+test_that("plot_cn_heatmap: the strip band and its line span all diploid chromosomes of every row, whatever the segments", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  tcol = toupper(hm_total_colours(8))
+  # the data know the haploid chromosomes, also those without segments in a row
+  res = hm_result()
+  expect_identical(cn_heatmap_data(res)$haploid, "chrX")
+  hd = cn_heatmap_data(res, level = "cell")
+  expect_identical(hd$haploid, "chrX")
+  n = nrow(hd$rows)
+  y_of = function(cell) n - match(cell, hd$rows$row) + 1
+  # cell level: calls cover only parts of the genome (n1 none, b1 chr2 first half and chrX); every row gets the band
+  # and the line over chr1 and chr2 (0 to 180e6), none over the haploid chrX
+  p = plot_cn_heatmap(hd, loh = "strip", raster = FALSE, row_gap = 0.15, strip_line = "white")[[2]]
+  tl = layer_of(p, "GeomRect")
+  ds = strip_of(p, tl, gap = 0.15)
+  band = ds[ds$xmin == 0 & ds$xmax == 180e6, ]
+  expect_identical(nrow(band), n)
+  expect_identical(unique(toupper(band$fill)), toupper(HM_NEUTRAL))
+  expect_false(any(ds$xmax > 180e6))
+  ln = line_of(p)
+  expect_identical(nrow(ln), n)
+  expect_true(all(ln$x == 0 & ln$xend == 180e6))
+  expect_equal(sort(ln$y), seq_len(n) - 0.425 + 0.255)
+  expect_true(any(abs(ln$y - (y_of("n1") - 0.17)) < 1e-9))                                 # a row without calls
+  # b1: chr2 loss 1:0 in the upper part, LOH in the band; uncalled chr1 neutral in both; chrX 2:0 fills the row
+  expect_identical(fill_at(p, tl, 110e6, y_of("b1") + 0.2), tcol[["-1"]])
+  expect_identical(fill_at(p, tl, 110e6, y_of("b1") - 0.3), "#111111")
+  expect_identical(fill_at(p, tl, 50e6, y_of("b1") - 0.3), toupper(HM_NEUTRAL))
+  expect_identical(fill_at(p, tl, 200e6, y_of("b1") - 0.4), tcol[["1"]])
+  # totals: on diploid chromosomes above the band, on haploid ones the whole drawn row
+  d = ggplot2::layer_data(p, tl)
+  tb1 = d[abs(d$ymax - (y_of("b1") + 0.425)) < 1e-9 & toupper(d$fill) %in% tcol[c("-1", "1")], ]
+  expect_equal(tb1$ymin[tb1$xmin >= 180e6], y_of("b1") - 0.425)
+  expect_equal(tb1$ymin[tb1$xmin < 180e6], y_of("b1") - 0.425 + 0.255)
+  # a table: a gap between the segments of r1, r3 without segments, a haploid chrY; chr3 (40e6 to 45e6) haploid in
+  # r1 from 40e6 to 42e6 only (not all its segments ploidy 1: band and line, but the ploidy-1 segment fills its row
+  # and cuts the line of r1)
+  tb = data.table(row = factor(c("r1", "r1", "r1", "r1", "r2", "r2"), levels = c("r1", "r2", "r3")),
+                  chrom = c("chr1", "chr1", "chrY", "chr3", "chr2", "chr3"), start = c(0, 20e6, 0, 0, 0, 0),
+                  end = c(10e6, 30e6, 5e6, 2e6, 10e6, 5e6), major = c(3, 2, 1, 2, 1, 1), minor = c(1, 0, 0, 0, 1, 1),
+                  ploidy = c(2L, 2L, 1L, 1L, 2L, 2L))
+  pt = plot_cn_heatmap(tb, loh = "strip", row_gap = 0.15, strip_line = "white")
+  expect_identical(cn_heatmap_data(tb)$haploid, "chrY")
+  lt = as.data.table(line_of(pt))[order(-y, x)]
+  expect_identical(nrow(lt), 4L)                                                           # r3 too
+  expect_equal(lt$y, c(3, 3, 2, 1) - 0.425 + 0.255)
+  expect_equal(lt$x, c(0, 42e6, 0, 0))                                                     # chr1 to chr3, not chrY;
+  expect_equal(lt$xend, c(40e6, 45e6, 45e6, 45e6))                                         # r1 without 40e6 to 42e6
+  tl = layer_of(pt, "GeomRect")
+  expect_identical(fill_at(pt, tl, 15e6, 3 - 0.3), toupper(HM_NEUTRAL))                    # r1 in the gap: the band
+  expect_identical(fill_at(pt, tl, 25e6, 3 - 0.3), "#111111")
+  expect_identical(fill_at(pt, tl, 41e6, 3 - 0.3), tcol[["1"]])                            # r1 chr3 ploidy 1: on top
+  expect_identical(fill_at(pt, tl, 43e6, 3 - 0.3), toupper(HM_NEUTRAL))                    # r1 chr3 beyond: the band
+  expect_identical(fill_at(pt, tl, 42e6, 2 - 0.3), toupper(HM_NEUTRAL))                    # r2 chr3 1:1
+  expect_identical(fill_at(pt, tl, 46e6, 3 - 0.3), toupper(HM_NEUTRAL))                    # r1 chrY 1:0, full row
+  dt = ggplot2::layer_data(pt, tl)
+  expect_equal(dt$ymin[toupper(dt$fill) == tcol[["2"]]], 3 - 0.425 + 0.255)               # r1 chr1 3:1 above the band
+  expect_equal(dt$ymin[toupper(dt$fill) == tcol[["1"]]], 3 - 0.425)                       # r1 chr3 ploidy 1: whole row
+  expect_false(any(dt$xmin >= 45e6 & abs(dt$ymax - dt$ymin - 0.255) < 1e-9))              # no band on chrY
+  # loh = "none": totals fill the drawn row on every chromosome
+  dn = ggplot2::layer_data(plot_cn_heatmap(tb, loh = "none", row_gap = 0.15), 1)
+  expect_equal(dn$ymin[toupper(dn$fill) == tcol[["2"]]], 3 - 0.425)
+})
+
+test_that("hm_minus: the parts of intervals not covered by holes", {
+  iv = function(...) { x = c(...); data.table(gx0 = x[c(TRUE, FALSE)], gx1 = x[c(FALSE, TRUE)]) }
+  chk = function(a, h, want) expect_equal(hm_minus(a, h), want, ignore_attr = TRUE)
+  a = iv(0, 100)
+  chk(a, iv()[0], a)                                         # no holes
+  chk(a, iv(20, 30), iv(0, 20, 30, 100))
+  chk(a, iv(20, 30, 30, 40), iv(0, 20, 40, 100))             # touching holes
+  chk(a, iv(20, 35, 30, 40), iv(0, 20, 40, 100))             # overlapping holes
+  chk(a, iv(0, 10), iv(10, 100))                             # at the start
+  chk(a, iv(90, 100), iv(0, 90))                             # at the end
+  chk(a, iv(-5, 10, 95, 120), iv(10, 95))                    # beyond both ends
+  expect_identical(nrow(hm_minus(a, iv(0, 100))), 0L)        # the whole interval
+  expect_identical(nrow(hm_minus(a, iv(-10, 200))), 0L)
+  # two intervals (runs of diploid chromosomes), a hole in the second only; touching intervals merge
+  chk(iv(0, 50, 60, 100), iv(70, 80), iv(0, 50, 60, 70, 80, 100))
+  chk(iv(0, 50, 50, 100), iv(70, 80), iv(0, 70, 80, 100))
 })
 
 test_that("hm_ward_order clusters the distinct call profiles and keeps cells with the same profile together", {

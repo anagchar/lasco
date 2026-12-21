@@ -14,6 +14,8 @@ plot_cn_heatmap(
   row_labels = NULL,
   base_size = 11,
   raster = TRUE,
+  row_gap = 0,
+  strip_line = NA,
   ...
 )
 }
@@ -38,6 +40,13 @@ left of the heatmap}
 
 \item{raster}{rasterise the cell-level rectangles (ggrastr)}
 
+\item{row_gap}{white space between neighbouring rows, as a fraction of the row height (0 to 0.9; default 0: none);
+meant for heatmaps with few rows: above 60 rows the chromosome lines and annotation bars are drawn as without a gap}
+
+\item{strip_line}{colour of a line between the total copy number and the minor-allele strip, which then becomes a
+full band on diploid chromosomes (\code{NA}, the default, or NULL: no line, the strip only where the minor allele
+differs from one copy); ignored without the strip}
+
 \item{...}{passed to \code{\link[=cn_heatmap_data]{cn_heatmap_data()}} when \code{x} is not a \code{cn_heatmap_data} object (e.g. \code{level = "cell"},
 \code{min_frag}, \code{haploid})}
 }
@@ -53,8 +62,12 @@ one step per copy up to \code{max_cn} (more copies are drawn as \code{max_cn}). 
 baseline.
 \item LOH layer (\code{loh}): the copies of the minor allele relative to the baseline's (1; on haploid chromosomes there is
 none and the layer stays neutral): 0 copies (loss of heterozygosity) black, 2 or more green. \code{"strip"} draws it in
-the lower 30 \% of each row, only where the minor allele differs from the baseline; \code{"panel"} as a second heatmap
-to the right, with the same rows and genome axis; \code{"none"} leaves it out; \code{"auto"} is \code{"strip"} up to 60 rows
+the lower 30 \% of each row, only where the minor allele differs from the baseline; with a line colour
+\code{strip_line}, the strip becomes a band across all diploid chromosomes of every row, whether or not a segment
+covers them (neutral grey where the minor allele has one copy or there is no segment), with the total copy number
+above it and the line in between; on haploid chromosomes (those of the data's \code{haploid}) and under segments with
+ploidy 1 there is no band and no line, and the total fills the row. \code{"panel"} draws it as a second heatmap to the
+right, with the same rows and genome axis; \code{"none"} leaves it out; \code{"auto"} is \code{"strip"} up to 60 rows
 and \code{"panel"} above (a strip needs about 3 pixels per row).
 \item Calls that are not confirmed (\code{faded}: the inherited calls at cell level) are drawn 60 \% toward white
 (\code{inherited = "faded"}; a call at the baseline of its layer stays grey), like the others (\code{"full"}), or not at all (\code{"hide"}).
@@ -63,10 +76,12 @@ and \code{"panel"} above (a strip needs about 3 pixels per row).
 \details{
 Rows sit at y = n, n - 1, ..., 1 from the top (n rows; the first row of \code{rows} at y = n) on a continuous y axis with
 limits \code{c(0.5, n + 0.5)} and no expansion, so that a panel with the same convention (e.g. a ggtree tree whose tip
-order matches) aligns with it when patchwork puts it to the left. Clone and table rows are labelled on the y axis
-(\code{row_labels}, default up to 60 rows). Cell rows carry no labels but an annotation bar on the left coloured by their
-group (clone), with thin lines at the group boundaries; a table with a \code{group} column gets the same bar. Chromosome
-labels drop the "chr" prefix and skip labels that would overlap.
+order matches) aligns with it when patchwork puts it to the left. \code{row_gap} leaves white space between neighbouring
+rows: each row is drawn from y - 0.5 + row_gap / 2 to y + 0.5 - row_gap / 2, in the heatmaps and the annotation
+bars alike. The defaults (\code{row_gap = 0}, \code{strip_line = NA}) draw the figure of lasco 0.2.2; \verb{row_gap = 0.15, strip_line = "white"} gives rows separated by white space with a full strip band under a white line. Clone and
+table rows are labelled on the y axis (\code{row_labels}, default up to 60 rows). Cell rows carry no labels but an
+annotation bar on the left coloured by their group (clone), with thin lines at the group boundaries; a table with a
+\code{group} column gets the same bar. Chromosome labels drop the "chr" prefix and skip labels that would overlap.
 
 A table of segments has columns \code{row}, \code{chrom}, \code{start}, \code{end} and the copy numbers: \code{major} + \code{minor}, \code{cn_a} +
 \code{cn_b} (either order), or \code{state} ("a:b"); optionally \code{ploidy} (1 or 2; default 2, or \code{haploid} passed in \code{...}),
