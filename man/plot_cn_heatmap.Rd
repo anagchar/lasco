@@ -12,6 +12,8 @@ plot_cn_heatmap(
   chroms = NULL,
   annotate = NULL,
   row_labels = NULL,
+  row_gap = NULL,
+  strip_line = "white",
   base_size = 11,
   raster = TRUE,
   ...
@@ -34,6 +36,12 @@ left of the heatmap}
 
 \item{row_labels}{label the rows on the y axis (NULL: at clone and table level with up to 60 rows)}
 
+\item{row_gap}{white space between neighbouring rows, as a fraction of the row height (0 to 0.9; NULL: 0.15 up to
+60 rows, 0 above)}
+
+\item{strip_line}{colour of the line between the total copy number and the minor-allele strip (\code{NA} or NULL: no
+line); ignored without the strip}
+
 \item{base_size}{base font size}
 
 \item{raster}{rasterise the cell-level rectangles (ggrastr)}
@@ -53,9 +61,10 @@ one step per copy up to \code{max_cn} (more copies are drawn as \code{max_cn}). 
 baseline.
 \item LOH layer (\code{loh}): the copies of the minor allele relative to the baseline's (1; on haploid chromosomes there is
 none and the layer stays neutral): 0 copies (loss of heterozygosity) black, 2 or more green. \code{"strip"} draws it in
-the lower 30 \% of each row, only where the minor allele differs from the baseline; \code{"panel"} as a second heatmap
-to the right, with the same rows and genome axis; \code{"none"} leaves it out; \code{"auto"} is \code{"strip"} up to 60 rows
-and \code{"panel"} above (a strip needs about 3 pixels per row).
+the lower 30 \% of each row on diploid chromosomes (neutral grey where the minor allele has one copy, with a thin
+line, \code{strip_line}, between the total and the strip; on haploid chromosomes the total fills the row); \code{"panel"}
+as a second heatmap to the right, with the same rows and genome axis; \code{"none"} leaves it out; \code{"auto"} is
+\code{"strip"} up to 60 rows and \code{"panel"} above (a strip needs about 3 pixels per row).
 \item Calls that are not confirmed (\code{faded}: the inherited calls at cell level) are drawn 60 \% toward white
 (\code{inherited = "faded"}; a call at the baseline of its layer stays grey), like the others (\code{"full"}), or not at all (\code{"hide"}).
 }
@@ -63,10 +72,12 @@ and \code{"panel"} above (a strip needs about 3 pixels per row).
 \details{
 Rows sit at y = n, n - 1, ..., 1 from the top (n rows; the first row of \code{rows} at y = n) on a continuous y axis with
 limits \code{c(0.5, n + 0.5)} and no expansion, so that a panel with the same convention (e.g. a ggtree tree whose tip
-order matches) aligns with it when patchwork puts it to the left. Clone and table rows are labelled on the y axis
-(\code{row_labels}, default up to 60 rows). Cell rows carry no labels but an annotation bar on the left coloured by their
-group (clone), with thin lines at the group boundaries; a table with a \code{group} column gets the same bar. Chromosome
-labels drop the "chr" prefix and skip labels that would overlap.
+order matches) aligns with it when patchwork puts it to the left. \code{row_gap} leaves white space between neighbouring
+rows: each row is drawn from y - 0.5 + row_gap / 2 to y + 0.5 - row_gap / 2, in the heatmaps and the annotation
+bars alike (\verb{row_gap = 0, strip_line = NA} gives the look of lasco 0.2.2, except for the full strip). Clone and
+table rows are labelled on the y axis (\code{row_labels}, default up to 60 rows). Cell rows carry no labels but an
+annotation bar on the left coloured by their group (clone), with thin lines at the group boundaries; a table with a
+\code{group} column gets the same bar. Chromosome labels drop the "chr" prefix and skip labels that would overlap.
 
 A table of segments has columns \code{row}, \code{chrom}, \code{start}, \code{end} and the copy numbers: \code{major} + \code{minor}, \code{cn_a} +
 \code{cn_b} (either order), or \code{state} ("a:b"); optionally \code{ploidy} (1 or 2; default 2, or \code{haploid} passed in \code{...}),
