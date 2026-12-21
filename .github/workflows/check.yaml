@@ -13,6 +13,8 @@ name: check
 # skip_on_cran() tests run too (setup-r sets it), and with LASCO_TEST_CLI=true where the package is installed (the
 # inst/scripts tests).
 # A skipped job passes; `ci-ok` sums up all jobs and is the one status check to require for merging.
+# BH is pinned to 1.90.0-1 wherever the package's dependencies are installed: BiocParallel 1.46.0 (through Rsamtools)
+# does not compile against BH 1.93.0. Drop the pin when a BiocParallel release builds with the current BH.
 on:
   push:
     branches: [main]
@@ -170,7 +172,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           dependencies: '"hard"'
-          extra-packages: local::.
+          extra-packages: url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz, local::.
       - name: read it with the R package
         run: Rscript tools/check_extraction_io.R "$RUNNER_TEMP/extract"
       - name: smoke test (extractor and caller command lines end to end)
@@ -217,7 +219,7 @@ jobs:
           if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y tabix qpdf; else brew install htslib qpdf; fi
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck
+          extra-packages: url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz, any::rcmdcheck
           needs: check
       - uses: r-lib/actions/check-r-package@v2
         with:
@@ -265,7 +267,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         if: steps.select.outputs.filter != 'NONE'
         with:
-          extra-packages: local::.
+          extra-packages: url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz, local::.
       - name: the selector's own tests
         if: steps.select.outputs.filter != 'NONE'
         run: Rscript -e 'testthat::test_dir("tools/tests", stop_on_failure = TRUE)'
@@ -332,7 +334,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tabix
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::covr, local::.
+          extra-packages: url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz, any::covr, local::.
       - name: coverage of the shard's test files
         env:
           SHARD: ${{ matrix.shard }}
