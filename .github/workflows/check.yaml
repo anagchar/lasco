@@ -30,7 +30,7 @@ concurrency:
 jobs:
   consistency:
     # checks across the R and Python halves (not path-filtered: a change to either side can break them)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - name: R and Python versions match the ref (release tag = X.Y.Z, else a development version)
@@ -42,7 +42,7 @@ jobs:
 
   lint:
     # ruff on the Python extractor with the rules of the [tool.ruff] table in python/pyproject.toml (not path-filtered)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -58,7 +58,7 @@ jobs:
           fi
 
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
@@ -110,7 +110,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
       needs.changes.outputs.python == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -151,7 +151,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || needs.changes.outputs.r == 'true' ||
       needs.changes.outputs.python == 'true' || needs.changes.outputs.io == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -187,10 +187,10 @@ jobs:
       matrix:
         # pull requests: Ubuntu, R release; pushes to main add macOS; scheduled and manual runs also R oldrel-1 on Ubuntu
         include: >-
-          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-latest", "r": "release"}]' ||
+          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-24.04", "r": "release"}]' ||
           (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-          '[{"os": "ubuntu-latest", "r": "release"}, {"os": "ubuntu-latest", "r": "oldrel-1"}, {"os": "macos-latest", "r": "release"}]' ||
-          '[{"os": "ubuntu-latest", "r": "release"}, {"os": "macos-latest", "r": "release"}]') }}
+          '[{"os": "ubuntu-24.04", "r": "release"}, {"os": "ubuntu-24.04", "r": "oldrel-1"}, {"os": "macos-latest", "r": "release"}]' ||
+          '[{"os": "ubuntu-24.04", "r": "release"}, {"os": "macos-latest", "r": "release"}]') }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
@@ -232,7 +232,7 @@ jobs:
     # package is installed, so the inst/scripts tests (LASCO_TEST_CLI) run too.
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.r == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       NOT_CRAN: true
@@ -289,7 +289,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
       needs.changes.outputs.site == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -308,7 +308,7 @@ jobs:
     # weekly and manual runs: covr over each R test file (tools/build_test_map.R), in shards balanced on measured run
     # times (about 85 min serially); the last shard takes every test file the others do not name, new ones included
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -358,7 +358,7 @@ jobs:
     # to it) to run CI. Needs "Allow GitHub Actions to create and approve pull requests" in the repository settings.
     needs: test-map-shard
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write
@@ -396,7 +396,7 @@ jobs:
     # one status check for branch protection: fails when a job failed or was cancelled; skipped jobs count as passed
     if: always()
     needs: [consistency, lint, changes, python, integration, r-cmd-check, r-tests, pkgdown-check, test-map-shard, test-map]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: all jobs passed or were skipped
         env:
