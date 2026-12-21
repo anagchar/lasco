@@ -5,10 +5,12 @@
   of the row height (default 0.15 up to 60 rows, 0 above); the rows stay centred on the same y positions, so a tree
   put beside the heatmap still lines up, and the minor-allele panel (`loh = "panel"`) and the annotation bars shrink
   with them. With the strip (`loh = "strip"`) a thin line of colour `strip_line` (default white) separates each row's
-  total copy number from its strip, and the strip is a full band on diploid chromosomes: neutral grey where the minor
-  allele has one copy, where the total colour used to show through it. On haploid chromosomes the total still fills
-  the row. `row_gap = 0, strip_line = NA` gives the previous look, except for the full grey strip, which is not
-  switchable.
+  total copy number from its strip, and the strip is a band across all diploid chromosomes of every row, whether a
+  segment covers them or not (at cell level only the calls have segments): neutral grey where the minor allele has
+  one copy or there is no segment, where the total colour used to show through it; the total fills the part above it.
+  On haploid chromosomes (new element `haploid` of `cn_heatmap_data()`: those on which all segments have ploidy 1)
+  there is no band and the total still fills the row. `row_gap = 0, strip_line = NA` gives the previous look, except
+  for the band, which is not switchable.
 
 # lasco 0.2.2
 

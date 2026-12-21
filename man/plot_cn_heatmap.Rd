@@ -12,10 +12,10 @@ plot_cn_heatmap(
   chroms = NULL,
   annotate = NULL,
   row_labels = NULL,
-  row_gap = NULL,
-  strip_line = "white",
   base_size = 11,
   raster = TRUE,
+  row_gap = NULL,
+  strip_line = "white",
   ...
 )
 }
@@ -36,15 +36,15 @@ left of the heatmap}
 
 \item{row_labels}{label the rows on the y axis (NULL: at clone and table level with up to 60 rows)}
 
+\item{base_size}{base font size}
+
+\item{raster}{rasterise the cell-level rectangles (ggrastr)}
+
 \item{row_gap}{white space between neighbouring rows, as a fraction of the row height (0 to 0.9; NULL: 0.15 up to
 60 rows, 0 above)}
 
 \item{strip_line}{colour of the line between the total copy number and the minor-allele strip (\code{NA} or NULL: no
 line); ignored without the strip}
-
-\item{base_size}{base font size}
-
-\item{raster}{rasterise the cell-level rectangles (ggrastr)}
 
 \item{...}{passed to \code{\link[=cn_heatmap_data]{cn_heatmap_data()}} when \code{x} is not a \code{cn_heatmap_data} object (e.g. \code{level = "cell"},
 \code{min_frag}, \code{haploid})}
@@ -61,10 +61,12 @@ one step per copy up to \code{max_cn} (more copies are drawn as \code{max_cn}). 
 baseline.
 \item LOH layer (\code{loh}): the copies of the minor allele relative to the baseline's (1; on haploid chromosomes there is
 none and the layer stays neutral): 0 copies (loss of heterozygosity) black, 2 or more green. \code{"strip"} draws it in
-the lower 30 \% of each row on diploid chromosomes (neutral grey where the minor allele has one copy, with a thin
-line, \code{strip_line}, between the total and the strip; on haploid chromosomes the total fills the row); \code{"panel"}
-as a second heatmap to the right, with the same rows and genome axis; \code{"none"} leaves it out; \code{"auto"} is
-\code{"strip"} up to 60 rows and \code{"panel"} above (a strip needs about 3 pixels per row).
+the lower 30 \% of each row as a band across all diploid chromosomes, whether or not a segment covers them (neutral
+grey where the minor allele has one copy or there is no segment; the total copy number fills the part above it,
+with a thin line, \code{strip_line}, in between); on haploid chromosomes (those of the data's \code{haploid}) there is no
+band and the total fills the row, as do segments with ploidy 1 elsewhere; \code{"panel"} as a second heatmap to the
+right, with the same rows and genome axis; \code{"none"} leaves it out; \code{"auto"} is \code{"strip"} up to 60 rows
+and \code{"panel"} above (a strip needs about 3 pixels per row).
 \item Calls that are not confirmed (\code{faded}: the inherited calls at cell level) are drawn 60 \% toward white
 (\code{inherited = "faded"}; a call at the baseline of its layer stays grey), like the others (\code{"full"}), or not at all (\code{"hide"}).
 }
