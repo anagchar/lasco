@@ -40,7 +40,8 @@ left of the heatmap}
 
 \item{raster}{rasterise the cell-level rectangles (ggrastr)}
 
-\item{row_gap}{white space between neighbouring rows, as a fraction of the row height (0 to 0.9; default 0: none)}
+\item{row_gap}{white space between neighbouring rows, as a fraction of the row height (0 to 0.9; default 0: none);
+meant for heatmaps with few rows: above 60 rows the chromosome lines and annotation bars are drawn as without a gap}
 
 \item{strip_line}{colour of a line between the total copy number and the minor-allele strip, which then becomes a
 full band on diploid chromosomes (\code{NA}, the default, or NULL: no line, the strip only where the minor allele

@@ -337,7 +337,8 @@ print.cn_heatmap_data = function(x, ...) {
 #' @param row_labels label the rows on the y axis (NULL: at clone and table level with up to 60 rows)
 #' @param base_size base font size
 #' @param raster rasterise the cell-level rectangles (ggrastr)
-#' @param row_gap white space between neighbouring rows, as a fraction of the row height (0 to 0.9; default 0: none)
+#' @param row_gap white space between neighbouring rows, as a fraction of the row height (0 to 0.9; default 0: none);
+#'   meant for heatmaps with few rows: above 60 rows the chromosome lines and annotation bars are drawn as without a gap
 #' @param strip_line colour of a line between the total copy number and the minor-allele strip, which then becomes a
 #'   full band on diploid chromosomes (`NA`, the default, or NULL: no line, the strip only where the minor allele
 #'   differs from one copy); ignored without the strip
@@ -360,7 +361,8 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
   rows = hd$rows
   n = nrow(rows)
   if (!n) stop("plot_cn_heatmap: no rows to draw", call. = FALSE)
-  if (loh == "auto") loh = if (n <= 60) "strip" else "panel"
+  few_rows = n <= 60
+  if (loh == "auto") loh = if (few_rows) "strip" else "panel"
   if (!(is.numeric(row_gap) && length(row_gap) == 1 && !is.na(row_gap) && row_gap >= 0 && row_gap <= 0.9))
     stop("plot_cn_heatmap: `row_gap` must be one number from 0 to 0.9", call. = FALSE)
   no_line = is.null(strip_line) || (length(strip_line) == 1 && is.na(strip_line))
@@ -436,7 +438,8 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
     n - i + 0.5
   } else numeric()
   # chromosome boundaries; with a row gap one segment per row, not across the gaps
-  vl = if (row_gap > 0 && nrow(g) > 1) {
+  # (only up to 60 rows: above, the gaps are below a pixel and per-row vector lines would only inflate a PDF)
+  vl = if (row_gap > 0 && few_rows && nrow(g) > 1) {
     CJ(x = g$offset[-1], y = seq_len(n))[, .(x, y0 = y - half, y1 = y + half)]
   }
   deco = list(if (is.null(vl)) ggplot2::geom_vline(xintercept = g$offset[-1], colour = "grey20", linewidth = 0.25) else
@@ -479,8 +482,10 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
         hm_minus(ln[y == yy], holes[y == yy])[, y := yy])))
     }
     if (nrow(ln))
-      p_tot = p_tot + ggplot2::geom_segment(data = ln, aes(x = gx0, xend = gx1, y = y, yend = y), colour = strip_line,
-                                            linewidth = 0.3, show.legend = FALSE)
+      # one vector segment per row: rasterised with the heatmap above 60 rows
+      p_tot = p_tot + (if (few_rows) identity else lay)(
+        ggplot2::geom_segment(data = ln, aes(x = gx0, xend = gx1, y = y, yend = y), colour = strip_line, linewidth = 0.3,
+                              show.legend = FALSE))
   } else {
     strip = if (loh == "strip") rects(s[ploidy == 2L & minor != 1L], "mfill", -half, strip_top)
     p_tot = ggplot2::ggplot() + heat_layer(rects(s, "tfill"), strip)
@@ -528,11 +533,14 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
       lev = unique(stats::na.omit(b$value))
       cols = hm_bar_colours(lev)
       ttl = b$title[1]
-      # one rectangle per run of rows with the same value; with a row gap one per row, aligned with the heatmap rows
+      # one rectangle per run of rows with the same value; with a row gap (up to 60 rows) one per row, aligned with the
+      # heatmap rows
       vk = match(b$value, names(cols), nomatch = 0L)
-      r = if (row_gap > 0) list(lengths = rep(1L, n), values = vk) else rle(vk)
+      per_row = row_gap > 0 && few_rows
+      r = if (per_row) list(lengths = rep(1L, n), values = vk) else rle(vk)
       e = cumsum(r$lengths)
-      b = data.table(y0 = n - e + 1 - half, y1 = n - (e - r$lengths) + half,
+      hb = if (per_row) half else 0.5
+      b = data.table(y0 = n - e + 1 - hb, y1 = n - (e - r$lengths) + hb,
                      value = factor(names(cols)[fifelse(r$values == 0L, NA_integer_, r$values)], levels = names(cols)))
       ggplot2::ggplot(b) +
         ggplot2::geom_rect(aes(xmin = 0, xmax = 1, ymin = y0, ymax = y1, fill = value), colour = NA, show.legend = c(fill = TRUE)) +

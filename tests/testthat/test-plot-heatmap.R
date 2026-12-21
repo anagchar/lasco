@@ -385,6 +385,37 @@ test_that("plot_cn_heatmap: white space between rows and the arguments checked",
   p4 = plot_cn_heatmap(hd, loh = "none", row_gap = 0.4)
   expect_equal(unlist(rect_at(p4, 120e6, 2)[, c("ymin", "ymax")]), c(ymin = 1.7, ymax = 2.3))
   # argument checks
+  # above 60 rows the chromosome lines and annotation bars are drawn as without a gap (one vline per boundary, bars
+  # merged by runs of rows), the heatmap rows still with it; up to 60 rows per row
+  many = function(k) data.table(row = rep(sprintf("r%02d", seq_len(k)), 2), chrom = rep(c("chr1", "chr2"), each = k),
+                                start = 0, end = 1e6, major = 3, minor = 1, group = rep(c("x", "y"), c(10, k - 10)))
+  for (k in c(60L, 61L)) {
+    pk = plot_cn_heatmap(many(k), loh = "none", row_gap = 0.15, raster = FALSE)
+    hk = pk[[2]]
+    dk = ggplot2::layer_data(hk, layer_of(hk, "GeomRect"))
+    expect_true(all(abs(dk$ymax - dk$ymin - 0.85) < 1e-9 | dk$fill == "white"))
+    gb = ggplot2::layer_data(pk[[1]], 1)
+    if (k == 60L) {
+      expect_true(is.na(layer_of(hk, "GeomVline")))
+      expect_identical(nrow(ggplot2::layer_data(hk, layer_of(hk, "GeomSegment"))), k)
+      expect_identical(nrow(gb), k)
+    } else {
+      expect_equal(ggplot2::layer_data(hk, layer_of(hk, "GeomVline"))$xintercept, 1e6)
+      expect_true(is.na(layer_of(hk, "GeomSegment")))
+      expect_identical(nrow(gb), 2L)
+      expect_equal(sort(c(gb$ymin, gb$ymax)), c(0.5, k - 10 + 0.5, k - 10 + 0.5, k + 0.5))
+    }
+  }
+  # the strip line, one vector segment per row, is rasterised with the heatmap above 60 rows (ggrastr wraps a layer
+  # in a child with its own draw_geom)
+  if (lasco:::raster_ok()) {
+    own_draw = function(l) exists("draw_geom", envir = l, inherits = FALSE)
+    for (k in c(60L, 61L)) {
+      ps = plot_cn_heatmap(many(k)[, -"group"], loh = "strip", row_gap = 0.15, strip_line = "white")
+      expect_identical(own_draw(ps$layers[[layer_of(ps, "GeomRect")]]), k > 60L)
+      expect_identical(own_draw(ps$layers[[layer_of(ps, "GeomSegment")]]), k > 60L)
+    }
+  }
   for (bad in list(NULL, -0.1, 0.95, c(0.1, 0.2), "a", NA_real_))
     expect_error(plot_cn_heatmap(hd, row_gap = bad), "`row_gap` must be one number from 0 to 0.9")
   for (bad in list(3, c("white", "black"), "notacolour"))
@@ -520,6 +551,24 @@ test_that("plot_cn_heatmap: the strip band and its line span all diploid chromos
   # loh = "none": totals fill the drawn row on every chromosome
   dn = ggplot2::layer_data(plot_cn_heatmap(tb, loh = "none", row_gap = 0.15), 1)
   expect_equal(dn$ymin[toupper(dn$fill) == tcol[["2"]]], 3 - 0.425)
+})
+
+test_that("hm_minus: the parts of intervals not covered by holes", {
+  iv = function(...) { x = c(...); data.table(gx0 = x[c(TRUE, FALSE)], gx1 = x[c(FALSE, TRUE)]) }
+  chk = function(a, h, want) expect_equal(hm_minus(a, h), want, ignore_attr = TRUE)
+  a = iv(0, 100)
+  chk(a, iv()[0], a)                                         # no holes
+  chk(a, iv(20, 30), iv(0, 20, 30, 100))
+  chk(a, iv(20, 30, 30, 40), iv(0, 20, 40, 100))             # touching holes
+  chk(a, iv(20, 35, 30, 40), iv(0, 20, 40, 100))             # overlapping holes
+  chk(a, iv(0, 10), iv(10, 100))                             # at the start
+  chk(a, iv(90, 100), iv(0, 90))                             # at the end
+  chk(a, iv(-5, 10, 95, 120), iv(10, 95))                    # beyond both ends
+  expect_identical(nrow(hm_minus(a, iv(0, 100))), 0L)        # the whole interval
+  expect_identical(nrow(hm_minus(a, iv(-10, 200))), 0L)
+  # two intervals (runs of diploid chromosomes), a hole in the second only; touching intervals merge
+  chk(iv(0, 50, 60, 100), iv(70, 80), iv(0, 50, 60, 70, 80, 100))
+  chk(iv(0, 50, 50, 100), iv(70, 80), iv(0, 70, 80, 100))
 })
 
 test_that("hm_ward_order clusters the distinct call profiles and keeps cells with the same profile together", {
