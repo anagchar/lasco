@@ -44,9 +44,11 @@ Cells: those of the result's cells table, without those with \code{qc} FALSE whe
 least \code{min_frag} fragments (\code{n_frag}), and within \code{cells} when given. Rows are grouped by clone: the assigned
 cells of each clone in the order of the clone level, then the cells without an assigned clone ("unassigned"),
 then the cells with \code{doublet_like} TRUE in \code{assignments} ("doublet-like", when that column exists). Within a
-group, cells are ordered by Ward.D2 clustering (on Euclidean distances) of a signed call profile: per call +1
-confirmed or +0.5 inherited, negative for a loss or LOH (total copies at or below the baseline); groups of fewer
-than 3 cells or without calls by decreasing \code{n_frag}. Segments are sorted by decreasing length, so that finer
+group, cells are ordered by their signed call profile: per call +1 confirmed or +0.5 inherited, negative for a
+loss or LOH (total copies at or below the baseline). The distinct profiles of a group are clustered (Ward.D2 on
+Euclidean distances, each profile weighted by its number of cells, which is close to but not the same tree as
+clustering every cell) and cells with the same profile stay together, by decreasing \code{n_frag}; groups of fewer
+than 3 cells or without calls are ordered by decreasing \code{n_frag}. Segments are sorted by decreasing length, so that finer
 calls are drawn last, on top.
 }
 }

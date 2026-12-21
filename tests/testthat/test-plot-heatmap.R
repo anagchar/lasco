@@ -312,3 +312,22 @@ test_that("plot_cn_heatmap: a faded call at the baseline of a layer stays the ne
   expect_identical(fill_at(p, tl, 5e6, 2), toupper(HM_NEUTRAL))             # r1, 2:0: total at the baseline
   expect_identical(fill_at(p, tl, 5e6, 1), toupper(hm_blend("#fbcdb4")))    # r2, 2:1: a faded gain
 })
+
+test_that("hm_ward_order clusters the distinct call profiles and keeps cells with the same profile together", {
+  cells = paste0("c", 1:5)
+  # c1 and c4 share a profile, c2 and c5 a second one close to it, c3 is far from both
+  calls = data.table(cell = c("c1", "c4", "c2", "c2", "c5", "c5", "c3", "c3"),
+                     k = c("k1", "k1", "k1", "k2", "k1", "k2", "k3", "k4"), w = c(1, 1, 1, 0.5, 1, 0.5, -1, -1))
+  setnames(calls, "k", "key")                             # `key` is an argument of data.table()
+  o = hm_ward_order(cells, calls)
+  expect_setequal(o, cells)
+  pos = function(x) match(x, o)
+  expect_identical(abs(pos("c1") - pos("c4")), 1L)        # same profile: adjacent, in the order given
+  expect_lt(pos("c1"), pos("c4"))
+  expect_identical(abs(pos("c2") - pos("c5")), 1L)
+  expect_true(pos("c3") %in% c(1L, 5L))                   # the outlier at an end
+  # fewer than three distinct profiles: grouped by profile, no clustering
+  expect_identical(hm_ward_order(cells[c(1, 2, 4)], calls[cell %in% cells[c(1, 2, 4)]]), c("c1", "c4", "c2"))
+  # no calls: the order given
+  expect_identical(hm_ward_order(cells, calls[0]), cells)
+})

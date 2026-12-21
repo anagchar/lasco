@@ -7,7 +7,7 @@
   green for two or more), chosen with `loh`: a strip in the lower part of each row (`"strip"`), a second heatmap with
   the same rows (`"panel"`), or none (`"none"`); `"auto"` draws the strip up to 60 rows and the panel above. At cell
   level the rows are the reportable per-cell calls with the state of their clone segment, grouped by clone (then
-  unassigned and doublet-like cells) and ordered within a clone by Ward.D2 clustering; inherited calls are drawn
+  unassigned and doublet-like cells) and ordered within a clone by Ward.D2 clustering of their distinct call profiles; inherited calls are drawn
   lighter (`inherited`). A plain table of segments works too, with its row order taken from the factor levels of
   `row`, so that a tree can be put to its left with patchwork. `plot_cells.R` writes `cn_heatmap_clones.pdf` and
   `cn_heatmap_cells.pdf` for a tumour-mode run (new option `--heatmap`, default `auto`; `off` leaves them out). Nothing

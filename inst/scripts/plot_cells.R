@@ -88,6 +88,34 @@ notes = if (file.exists(file.path(a$run, "NOTES.md"))) readLines(file.path(a$run
 note_val = function(key) { l = grep(sprintf("^- %s: ", key), notes, value = TRUE); if (length(l)) sub(sprintf("^- %s: ", key), "", l[1]) else "" }
 for (p in c("ggplot2", "patchwork")) if (!requireNamespace(p, quietly = TRUE)) fail("needs the R package ", p)
 
+dir.create(out, showWarnings = FALSE, recursive = TRUE)
+# tumour mode: copy-number heatmaps of the run's clones and of all its cells. They need the result alone, so they are
+# written before the feature step: a run whose extraction directory is gone still gets them. A failure is logged and
+# does not stop the track plots
+if (res$mode == "tumour" && a$heatmap != "off") {
+  write_heatmap = function(level, file, width, height) {
+    t0 = Sys.time()
+    hd = cn_heatmap_data(res, level = level)
+    loh = if (a$heatmap == "auto") (if (nrow(hd$rows) <= 60) "strip" else "panel") else a$heatmap   # as plot_cn_heatmap()
+    p = plot_cn_heatmap(hd, loh = loh)
+    prev = grDevices::dev.cur()
+    dev = lasco:::open_pdf_device(file.path(out, file), width = width(nrow(hd$rows)), height = height(nrow(hd$rows)))
+    on.exit(lasco:::close_device(dev, prev), add = TRUE)
+    print(p)
+    cli_log(sprintf("%s: %d %s, %d segments, minor-allele layer %s, %.1f min", file, nrow(hd$rows),
+                    if (level == "clone") "clones" else "cells", nrow(hd$segments), loh,
+                    as.numeric(difftime(Sys.time(), t0, units = "mins"))))
+  }
+  for (h in list(list("clone", "cn_heatmap_clones.pdf", function(n) 14, function(n) 2.2 + 0.35 * min(n, 60)),
+                 list("cell", "cn_heatmap_cells.pdf", function(n) 16, function(n) 10))) {
+    r = tryCatch(write_heatmap(h[[1]], h[[2]], h[[3]], h[[4]]), error = function(e) e)
+    if (inherits(r, "error")) {
+      unlink(file.path(out, h[[2]]))
+      cli_log(sprintf("%s not written: %s", h[[2]], conditionMessage(r)))
+    }
+  }
+}
+
 if (nzchar(a$tracks)) {
   cli_log("reading tracks ", a$tracks)
   feat = NULL
@@ -161,32 +189,6 @@ drop = setdiff(cells, fcells)
 if (length(drop)) { cli_log(sprintf("%d cells are not in the features / tracks; skipped", length(drop))); cells = setdiff(cells, drop) }
 if (!length(cells)) fail("no cells to plot")
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
-
-# tumour mode: copy-number heatmaps of the run's clones and of all its cells, from the result alone. A failure is
-# logged and does not stop the track plots
-if (res$mode == "tumour" && a$heatmap != "off") {
-  write_heatmap = function(level, file, width, height) {
-    t0 = Sys.time()
-    hd = cn_heatmap_data(res, level = level)
-    loh = if (a$heatmap == "auto") (if (nrow(hd$rows) <= 60) "strip" else "panel") else a$heatmap   # as plot_cn_heatmap()
-    p = plot_cn_heatmap(hd, loh = loh)
-    prev = grDevices::dev.cur()
-    dev = lasco:::open_pdf_device(file.path(out, file), width = width(nrow(hd$rows)), height = height(nrow(hd$rows)))
-    on.exit(lasco:::close_device(dev, prev), add = TRUE)
-    print(p)
-    cli_log(sprintf("%s: %d %s, %d segments, minor-allele layer %s, %.1f min", file, nrow(hd$rows),
-                    if (level == "clone") "clones" else "cells", nrow(hd$segments), loh,
-                    as.numeric(difftime(Sys.time(), t0, units = "mins"))))
-  }
-  for (h in list(list("clone", "cn_heatmap_clones.pdf", function(n) 14, function(n) 2.2 + 0.35 * min(n, 60)),
-                 list("cell", "cn_heatmap_cells.pdf", function(n) 16, function(n) 10))) {
-    r = tryCatch(write_heatmap(h[[1]], h[[2]], h[[3]], h[[4]]), error = function(e) e)
-    if (inherits(r, "error")) {
-      unlink(file.path(out, h[[2]]))
-      cli_log(sprintf("%s not written: %s", h[[2]], conditionMessage(r)))
-    }
-  }
-}
 
 if (!is.null(feat)) {
   cli_log(sprintf("cell_tracks: %d cells", length(cells)))
