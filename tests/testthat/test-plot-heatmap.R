@@ -255,3 +255,50 @@ test_that("plot_cn_heatmap on a table: cn_a / cn_b, state, row order from factor
   g = cbind(many(4), group = c("x", "x", "y", "y"))
   expect_s3_class(plot_cn_heatmap(g, loh = "none"), "patchwork")
 })
+
+test_that("plot_cells.R writes the heatmaps of a tumour run, not with --heatmap off, and rejects a bad --heatmap", {
+  skip_if_not(testthat::is_checking() || isTRUE(as.logical(Sys.getenv("LASCO_TEST_CLI", "FALSE"))))
+  skip_on_cran()
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  rs = file.path(R.home("bin"), "Rscript")
+  run = function(...) suppressWarnings(system2(rs, c(system.file("scripts", "plot_cells.R", package = "lasco"), ...),
+                                               stdout = TRUE, stderr = TRUE))
+  res = hm_result()
+  ro = file.path(tempdir(), "heatmap_cli_run")
+  unlink(ro, recursive = TRUE)
+  dir.create(ro)
+  saveRDS(res, file.path(ro, "result.rds"))
+  # minimal tracks of one cell (the script re-plots them with --tracks, without features)
+  g = data.table(chrom = c("chr1", "chr2", "chrX"), len = c(100e6, 80e6, 60e6))
+  g[, `:=`(offset = c(0, cumsum(len)[-.N]), shade = c(FALSE, TRUE, FALSE))][, mid := offset + len / 2]
+  tr = structure(list(
+    depth = data.table(cell = "a1", chrom = "chr1", start = c(0, 5e6), end = c(1e6, 10e6), size = c(1e6, 5e6), log2 = 0),
+    baf = data.table(cell = "a1", chrom = "chr1", start = 0, end = 5e6, nA = 5, n_hap = 10, baf = 0.5, se = 0.1),
+    fit = data.table(cell = "a1", clone = "C2", chrom = "chr1", start = 0, end = 100e6, state = "1:1", cn = 2L, label = "neutral",
+                     source = "clone", ploidy = 2L, base = 2, log2_exp = 0, f_exp = 0.5),
+    meta = data.table(cell = "a1", clone = "C2", posterior = 1, assigned = TRUE, n_frag = 6e4, stratum = NA_character_,
+                      n_confirmed = 0L, n_inherited = 0L),
+    genome = g), orient = "clone", mode = "tumour", class = c("cell_tracks", "list"))
+  tf = file.path(tempdir(), "heatmap_cli_tracks.rds")
+  saveRDS(tr, tf)
+  po = file.path(tempdir(), "heatmap_cli_plots")
+  unlink(po, recursive = TRUE)
+  log = run("--run", ro, "--tracks", tf, "--out", po, "--cores", "1", "--heatmap", "panel")
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  hm = file.path(po, c("cn_heatmap_clones.pdf", "cn_heatmap_cells.pdf"))
+  expect_true(all(file.exists(hm)), info = paste(log, collapse = "\n"))
+  expect_true(all(vapply(hm, function(f) readChar(f, 4L, useBytes = TRUE), "") == "%PDF"))
+  expect_true(any(grepl("cn_heatmap_cells.pdf: 14 cells, 20 segments, minor-allele layer panel", log, fixed = TRUE)),
+              info = paste(log, collapse = "\n"))
+  expect_true(file.exists(file.path(po, "C2.pdf")))
+  po2 = file.path(tempdir(), "heatmap_cli_plots_off")
+  unlink(po2, recursive = TRUE)
+  log2 = run("--run", ro, "--tracks", tf, "--out", po2, "--cores", "1", "--heatmap", "off")
+  expect_null(attr(log2, "status"), info = paste(log2, collapse = "\n"))
+  expect_setequal(list.files(po2), setdiff(list.files(po), basename(hm)))
+  log3 = run("--run", ro, "--tracks", tf, "--out", po2, "--heatmap", "side")
+  expect_false(is.null(attr(log3, "status")))
+  expect_true(any(grepl("--heatmap must be auto, strip, panel, none or off", log3, fixed = TRUE)))
+  expect_true(any(grepl("Usage: plot_cells.R --run", log3, fixed = TRUE)))
+})
