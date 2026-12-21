@@ -1,3 +1,5 @@
+# lasco (development version)
+
 # lasco 0.2.2
 
 * **Copy-number heatmap of a tumour-mode run (new `cn_heatmap_data()` and `plot_cn_heatmap()`).** One row per clone

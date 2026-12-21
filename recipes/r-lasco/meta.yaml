@@ -1,9 +1,9 @@
-# Bioconda recipe of r-lasco (the R caller), release 0.2.1: version and sha256 of
-# https://github.com/ljwharbers/lasco/archive/refs/tags/v0.2.1.tar.gz (for bioconda/bioconda-recipes).
+# Bioconda recipe of r-lasco (the R caller), release 0.2.2: version and sha256 of
+# https://github.com/ljwharbers/lasco/archive/refs/tags/v0.2.2.tar.gz (for bioconda/bioconda-recipes).
 # At the next release set both again (CONTRIBUTING.md, release checklist).
 # host and run: the DESCRIPTION Imports, plus ggplot2, ggrastr and patchwork (DESCRIPTION Suggests) that the
 # installed plot_cells.R needs.
-{% set version = "0.2.1" %}
+{% set version = "0.2.2" %}
 
 package:
   name: r-lasco
@@ -11,7 +11,7 @@ package:
 
 source:
   url: https://github.com/ljwharbers/lasco/archive/refs/tags/v{{ version }}.tar.gz
-  sha256: b17435a6bdceefa976896c144c58d9704bdd0b278cdfc51aefe62f4979983ef9
+  sha256: 02dbf143849f74314f7814d2d1bdbf4dfc26e17b31e81062770ea95c1cb667df
 
 build:
   noarch: generic
