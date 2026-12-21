@@ -141,6 +141,8 @@ reference:
       - cell_tracks
       - plot_cell_tracks
       - plot_cells_pdf
+      - cn_heatmap_data
+      - plot_cn_heatmap
   - title: Simulation
     desc: >
       SPLONGGET-like data sets with known events.

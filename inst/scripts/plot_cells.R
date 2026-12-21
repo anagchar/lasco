@@ -10,13 +10,16 @@
 #        --sex, --centromeres is given. Otherwise the feature step is recomputed (cell_features()) on the run's
 #        extraction directory (--dir, default the `dir:` line of NOTES.md), cells, sex and centromere table (NOTES.md)
 #        and params.yaml.
+#        Tumour mode: also the copy-number heatmaps of the run's clones and cells (lasco::plot_cn_heatmap(), all cells
+#        of the run whatever --cells), with --heatmap as their minor-allele layer; --heatmap off leaves them out.
 #        RLIB (env) puts a package library first on the library path.
 #        The script's path: system.file("scripts", "plot_cells.R", package = "lasco").
 # Inputs: the caller run (result.rds, NOTES.md, params.yaml); a features .rds or the extraction directory.
-# Outputs: <out>/<group>[_<k>].pdf, <out>/cells.tsv (cell -> file, page), optionally <out>/tracks.rds.
+# Outputs: <out>/<group>[_<k>].pdf, <out>/cells.tsv (cell -> file, page), optionally <out>/tracks.rds; in tumour mode
+#          <out>/cn_heatmap_clones.pdf and <out>/cn_heatmap_cells.pdf (unless --heatmap off).
 
 defaults = list(run = "", tracks = "", features = "", dir = "", sex = "", centromeres = "", out = "", cells = "", per_page = 4,
-                chunk = 500, agg = 5e6, orient = "auto", cores = 8, save_tracks = FALSE, min_hap = 3)
+                chunk = 500, agg = 5e6, orient = "auto", cores = 8, save_tracks = FALSE, min_hap = 3, heatmap = "auto")
 usage = paste(
   "Single-cell depth / BAF track plots (lasco::cell_tracks, plot_cells_pdf) of one caller run.",
   "Needs the R packages ggplot2 and patchwork (ggrastr, when installed, rasterises the 1 Mb points).",
@@ -41,6 +44,9 @@ usage = paste(
   "  --min-hap <n>        minimal molecule votes of a BAF point",
   "  --cores <n>          data.table threads",
   "  --save-tracks        also write tracks.rds",
+  "  --heatmap <x>        auto | strip | panel | none | off: tumour mode also writes cn_heatmap_clones.pdf and",
+  "                       cn_heatmap_cells.pdf (lasco::plot_cn_heatmap() of all cells of the run) with this minor-allele",
+  "                       layer (`loh`); off: no heatmaps. Normal mode writes none",
   "  --version            print the package version and exit",
   "Options take their value as --key value or --key=value; a misspelt, repeated or incomplete option stops.",
   sep = "\n")
@@ -61,6 +67,8 @@ fail = function(...) { message("plot_cells.R: ", ..., "\nUsage: plot_cells.R --r
 a = tryCatch(cli_args(defaults = defaults, usage = usage, strict = TRUE), error = function(e) fail(conditionMessage(e)))
 if (!is.character(a$run) || !nzchar(a$run)) fail("--run is required")
 if (!a$orient %in% c("auto", "clone", "pseudobulk", "none")) fail("--orient must be auto, clone, pseudobulk or none")
+if (!is.character(a$heatmap) || !a$heatmap %in% c("auto", "strip", "panel", "none", "off"))
+  fail("--heatmap must be auto, strip, panel, none or off")
 for (k in c("per_page", "chunk", "agg", "cores", "min_hap")) {
   v = a[[k]]
   ok = is.numeric(v) && length(v) == 1 && is.finite(v) && (if (k == "min_hap") v >= 0 else v > 0)
@@ -79,6 +87,34 @@ out = if (nzchar(a$out)) a$out else file.path(a$run, "cell_plots")
 notes = if (file.exists(file.path(a$run, "NOTES.md"))) readLines(file.path(a$run, "NOTES.md")) else character()
 note_val = function(key) { l = grep(sprintf("^- %s: ", key), notes, value = TRUE); if (length(l)) sub(sprintf("^- %s: ", key), "", l[1]) else "" }
 for (p in c("ggplot2", "patchwork")) if (!requireNamespace(p, quietly = TRUE)) fail("needs the R package ", p)
+
+dir.create(out, showWarnings = FALSE, recursive = TRUE)
+# tumour mode: copy-number heatmaps of the run's clones and of all its cells. They need the result alone, so they are
+# written before the feature step: a run whose extraction directory is gone still gets them. A failure is logged and
+# does not stop the track plots
+if (res$mode == "tumour" && a$heatmap != "off") {
+  write_heatmap = function(level, file, width, height) {
+    t0 = Sys.time()
+    hd = cn_heatmap_data(res, level = level)
+    loh = if (a$heatmap == "auto") (if (nrow(hd$rows) <= 60) "strip" else "panel") else a$heatmap   # as plot_cn_heatmap()
+    p = plot_cn_heatmap(hd, loh = loh)
+    prev = grDevices::dev.cur()
+    dev = lasco:::open_pdf_device(file.path(out, file), width = width(nrow(hd$rows)), height = height(nrow(hd$rows)))
+    on.exit(lasco:::close_device(dev, prev), add = TRUE)
+    print(p)
+    cli_log(sprintf("%s: %d %s, %d segments, minor-allele layer %s, %.1f min", file, nrow(hd$rows),
+                    if (level == "clone") "clones" else "cells", nrow(hd$segments), loh,
+                    as.numeric(difftime(Sys.time(), t0, units = "mins"))))
+  }
+  for (h in list(list("clone", "cn_heatmap_clones.pdf", function(n) 14, function(n) 2.2 + 0.35 * min(n, 60)),
+                 list("cell", "cn_heatmap_cells.pdf", function(n) 16, function(n) 10))) {
+    r = tryCatch(write_heatmap(h[[1]], h[[2]], h[[3]], h[[4]]), error = function(e) e)
+    if (inherits(r, "error")) {
+      unlink(file.path(out, h[[2]]))
+      cli_log(sprintf("%s not written: %s", h[[2]], conditionMessage(r)))
+    }
+  }
+}
 
 if (nzchar(a$tracks)) {
   cli_log("reading tracks ", a$tracks)
@@ -153,6 +189,7 @@ drop = setdiff(cells, fcells)
 if (length(drop)) { cli_log(sprintf("%d cells are not in the features / tracks; skipped", length(drop))); cells = setdiff(cells, drop) }
 if (!length(cells)) fail("no cells to plot")
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
+
 if (!is.null(feat)) {
   cli_log(sprintf("cell_tracks: %d cells", length(cells)))
   tr = cell_tracks(feat, res, cells = cells, agg = a$agg, orient = a$orient)

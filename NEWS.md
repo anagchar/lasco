@@ -1,5 +1,18 @@
 # lasco (development version)
 
+* **Copy-number heatmap of a tumour-mode run (new `cn_heatmap_data()` and `plot_cn_heatmap()`).** One row per clone
+  or per cell on a concatenated genome axis. The fill is the total copy number relative to the chromosome's baseline
+  (2 copies, 1 on haploid chromosomes): grey at the baseline, blue below, a red ramp above with one step per copy up to
+  `max_cn` (default 8). Loss of heterozygosity shows in a second layer, the copies of the minor allele (black for none,
+  green for two or more), chosen with `loh`: a strip in the lower part of each row (`"strip"`), a second heatmap with
+  the same rows (`"panel"`), or none (`"none"`); `"auto"` draws the strip up to 60 rows and the panel above. At cell
+  level the rows are the reportable per-cell calls with the state of their clone segment, grouped by clone (then
+  unassigned and doublet-like cells) and ordered within a clone by Ward.D2 clustering of their distinct call profiles; inherited calls are drawn
+  lighter (`inherited`). A plain table of segments works too, with its row order taken from the factor levels of
+  `row`, so that a tree can be put to its left with patchwork. `plot_cells.R` writes `cn_heatmap_clones.pdf` and
+  `cn_heatmap_cells.pdf` for a tumour-mode run (new option `--heatmap`, default `auto`; `off` leaves them out). Nothing
+  else changes.
+
 * **Tumour mode: clone states up to 8 copies (new option `max_cn`, default 8).** The clone state grids stopped at 5
   copies in total at baseline 2 (the diploid grid's 4:1 / 4:0) and at max(5, 2 B + 1) copies at other baselines, so a
   high-level amplification of a near-diploid clone (e.g. an 8q amplicon at about 7 copies, log2 1.7 at a major
