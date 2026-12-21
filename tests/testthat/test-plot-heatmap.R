@@ -1,0 +1,257 @@
+# test-plot-heatmap.R: copy-number heatmap (R/plot_heatmap.R) on a small hand-made tumour result: clone C2 (6 cells
+# and an assigned cell that fails QC; chr1 gain 2:1 on its first half, chr2 CN-LOH 2:0), clone C1 (3 cells; chr2 loss
+# 1:0 on its first half, chrX 2:0 on a haploid chrX), normal clone N0 (3 cells), one unassigned and one doublet-like cell.
+
+hm_result = function(mode = "tumour") {
+  chroms = data.table(chrom = c("chr1", "chr2", "chrX"), len = c(100e6, 80e6, 60e6))
+  regs = chroms[, .(region = chrom, class = "chrom", sd_class = "chrom", chrom, start = 0, end = len, n_bins = 100L,
+                    n_use = 100L, eligible = TRUE, null_region = TRUE, allelic_ok = chrom != "chrX")]
+  seg = rbindlist(list(
+    data.table(clone = "C2", chrom = c("chr1", "chr1", "chr2", "chrX"), start = c(0, 50e6, 0, 0), end = c(50e6, 100e6, 80e6, 60e6),
+               state = c("1:2", "1:1", "2:0", "1:0")),
+    data.table(clone = "C1", chrom = c("chr1", "chr2", "chr2", "chrX"), start = c(0, 0, 40e6, 0), end = c(100e6, 40e6, 80e6, 60e6),
+               state = c("1:1", "1:0", "1:1", "2:0")),
+    data.table(clone = "N0", chrom = c("chr1", "chr2", "chrX"), start = 0, end = c(100e6, 80e6, 60e6), state = c("1:1", "1:1", "1:0"))))
+  seg[, `:=`(n_win = 10L, nA = 0L, nB = 0L, cn = nA_of(state) + nB_of(state), log2 = 0, f = 0.5, llr = 0, confident = TRUE,
+             ploidy = fifelse(chrom == "chrX", 1L, 2L))]
+  a = paste0("a", 1:6); b = paste0("b", 1:3); n = paste0("n", 1:3)
+  cells = data.table(cell = c(a, b, n, "u1", "d1", "q1"), qc = c(rep(TRUE, 14), FALSE),
+                     n_frag = c(60e3, 50e3, 40e3, 30e3, 20e3, 10e3, 9e3, 8e3, 7e3, 3e3, 5e3, 4e3, 6e3, 6e3, 6e3))
+  asg = data.table(cell = cells$cell, clone = c(rep("C2", 6), rep("C1", 3), rep("N0", 3), "C2", "C1", "C2"),
+                   assigned = c(rep(TRUE, 12), FALSE, FALSE, TRUE), doublet_like = c(rep(FALSE, 13), TRUE, FALSE))
+  mk = function(cell, chrom, start, end, state, source, reportable = TRUE, level = "cell")
+    data.table(cell, region = sprintf("seg|x|%s:%.0f-%.0f", chrom, start, end), class = "segment", chrom, start, end, state,
+               score = 1, thr = 1, called = source == "confirmed", level, source, reportable)
+  # C2 cells: a1, a3, a5 confirm both events; a2, a4, a6 only inherit them
+  src = rep(c("confirmed", "inherited"), 3)
+  calls = rbindlist(list(
+    mk(a, "chr1", 0, 50e6, "gain", src), mk(a, "chr2", 0, 80e6, "cnloh", src),
+    mk(b, "chr2", 0, 40e6, "loss", "confirmed"), mk(b, "chrX", 0, 60e6, "gain", c("confirmed", "inherited", "inherited")),
+    mk("u1", "chr1", 0, 50e6, "gain", "inherited"), mk("d1", "chr2", 0, 40e6, "loss", "confirmed"),
+    mk("q1", "chr1", 0, 50e6, "gain", "confirmed"),
+    mk("a1", "chr1", 50e6, 100e6, "gain", "confirmed", reportable = FALSE),          # not reportable: left out
+    mk("C2", "chr1", 0, 50e6, "gain", "cell", level = "clone")))                     # clone level: left out
+  clones = data.table(clone = c("C1", "C2", "N0"), n_cells = c(4L, 7L, 3L), normal = c(FALSE, FALSE, TRUE))
+  new_lasco(mode, cells = cells, regions = regs, calls = calls, assignments = asg, segments = if (mode == "tumour") seg,
+            clones = clones)
+}
+
+# the fill at genome position x on row y: of the last rectangle of a layer drawn there (layer data of a built ggplot;
+# a strip, in the lower part of a row, never covers the row's centre)
+fill_at = function(p, layer, x, y) {
+  d = ggplot2::layer_data(p, layer)
+  toupper(utils::tail(d$fill[d$xmin <= x & d$xmax > x & d$ymin < y & d$ymax > y], 1))
+}
+# the strip rectangles of a layer (0.3 rows high)
+strip_of = function(p, layer) {
+  d = ggplot2::layer_data(p, layer)
+  d[abs(d$ymax - d$ymin - 0.3) < 1e-9, ]
+}
+# index of the first layer of a ggplot whose geom is `geom`
+layer_of = function(p, geom = "GeomRect") which(vapply(p$layers, function(l) inherits(l$geom, geom), logical(1)))[1]
+n_rect_layers = function(p) sum(vapply(p$layers, function(l) inherits(l$geom, "GeomRect"), logical(1)))
+
+test_that("cn_heatmap_data, clone level: clones by assigned cells with the normal clone last, major / minor, haploid chrX", {
+  res = hm_result()
+  hd = cn_heatmap_data(res)
+  expect_s3_class(hd, "cn_heatmap_data")
+  expect_identical(hd$level, "clone")
+  expect_identical(hd$rows$row, c("C2", "C1", "N0"))
+  expect_identical(hd$rows$n_cells, c(7L, 3L, 3L))            # assigned in `assignments` (q1 too), not u1 or d1
+  s = hd$segments
+  expect_identical(names(s), c("row", "chrom", "start", "end", "major", "minor", "ploidy", "faded"))
+  expect_equal(unlist(s[row == "C2" & chrom == "chr1" & start == 0, .(major, minor)]), c(major = 2, minor = 1))  # "1:2"
+  expect_identical(unique(s[chrom == "chrX", ploidy]), 1L)
+  expect_identical(unique(s[chrom != "chrX", ploidy]), 2L)
+  expect_false(any(s$faded))
+  expect_identical(hd$genome$chrom, c("chr1", "chr2", "chrX"))
+  expect_equal(hd$genome$len, c(100e6, 80e6, 60e6))
+  expect_output(print(hd), "<cn_heatmap_data> clone level, 3 rows")
+  # haploid: overrides the segments' ploidy, and is the only source without it
+  expect_identical(unique(cn_heatmap_data(res, haploid = character())$segments$ploidy), 2L)
+  r2 = res; r2$segments = copy(res$segments)[, ploidy := NULL]
+  expect_identical(unique(cn_heatmap_data(r2)$segments$ploidy), 2L)
+  expect_identical(unique(cn_heatmap_data(r2, haploid = "chrX")$segments[chrom == "chrX", ploidy]), 1L)
+  # a run directory reads with read_lasco()
+  d = file.path(tempdir(), "heatmap_run")
+  dir.create(d, showWarnings = FALSE)
+  saveRDS(res, file.path(d, "result.rds"))
+  expect_equal(cn_heatmap_data(d), hd)
+})
+
+test_that("cn_heatmap_data, cell level: groups, filters, faded inherited calls and the order within groups", {
+  res = hm_result()
+  hd = cn_heatmap_data(res, level = "cell")
+  r = hd$rows
+  # q1 fails QC; groups: C2, C1, N0 (normal last), unassigned, doublet-like
+  expect_false("q1" %in% r$row)
+  expect_identical(rle(r$group)$values, c("C2", "C1", "N0", "unassigned", "doublet-like"))
+  expect_identical(r[group == "unassigned", row], "u1")
+  expect_identical(r[group == "doublet-like", row], "d1")
+  # N0 cells have no calls: by decreasing n_frag
+  expect_identical(r[group == "N0", row], c("n2", "n3", "n1"))
+  # C2: cells with the same call profile are next to each other
+  c2 = r[group == "C2", row]
+  expect_setequal(c2, paste0("a", 1:6))
+  expect_identical(length(rle(c2 %in% c("a1", "a3", "a5"))$lengths), 2L)
+  s = hd$segments
+  expect_identical(nrow(s), 6L * 2L + 3L * 2L + 2L)            # reportable cell-level calls of the kept cells
+  expect_identical(s[faded == TRUE, .N], 3L * 2L + 2L + 1L)    # inherited: a2, a4, a6 (two each), b2, b3 (chrX), u1
+  expect_equal(unlist(s[row == "a1" & chrom == "chr2", .(major, minor, ploidy)]), c(major = 2, minor = 0, ploidy = 2))
+  expect_equal(unlist(s[row == "b1" & chrom == "chrX", .(major, minor, ploidy)]), c(major = 2, minor = 0, ploidy = 1))
+  # the unassigned cell carries its best clone's state
+  expect_equal(unlist(s[row == "u1", .(major, minor, faded)]), c(major = 2, minor = 1, faded = 1))
+  expect_true(all(diff(s$end - s$start) <= 0))                 # longer calls first
+  expect_output(print(hd), "groups: C2 6, C1 3, N0 3, unassigned 1, doublet-like 1")
+  # filters: min_frag on n_frag, cells
+  h2 = cn_heatmap_data(res, level = "cell", min_frag = 20e3)
+  expect_setequal(h2$rows$row, paste0("a", 1:5))
+  h3 = cn_heatmap_data(res, level = "cell", cells = c("b1", "n1"))
+  expect_identical(h3$rows$row, c("b1", "n1"))
+  expect_error(cn_heatmap_data(res, level = "cell", cells = "zz"), "1 cells are not in the result")
+  expect_error(cn_heatmap_data(res, level = "cell", min_frag = 1e9), "no cells left")
+})
+
+test_that("cn_heatmap_data and plot_cn_heatmap: clear errors", {
+  res = hm_result()
+  expect_error(cn_heatmap_data(hm_result("normal")), "needs a tumour-mode run with clone segments; this result is normal mode")
+  expect_error(cn_heatmap_data(list(a = 1)), "must be a lasco result, a caller run directory or a data.frame")
+  expect_error(cn_heatmap_data(res, min_frag = -1), "`min_frag` must be one number >= 0")
+  tb = data.table(row = "r1", chrom = "chr1", start = 0, end = 10, major = 1, minor = 1)
+  expect_error(cn_heatmap_data(tb[0]), "the segment table is empty")
+  expect_error(cn_heatmap_data(tb[, -"chrom"]), "needs columns row, chrom, start, end \\(missing: chrom\\)")
+  expect_error(cn_heatmap_data(tb[, -"minor"]), "needs copy numbers: columns major \\+ minor, cn_a \\+ cn_b, or state")
+  expect_error(cn_heatmap_data(copy(tb)[, minor := -1]), "negative copy numbers")
+  expect_error(cn_heatmap_data(tb[, .(row, chrom, start, end, state = "two")]), "`state` must be \"a:b\" copy numbers")
+  expect_error(cn_heatmap_data(copy(tb)[, end := 0]), "end > start")
+  expect_error(cn_heatmap_data(copy(tb)[, ploidy := 3]), "`ploidy` must be 1 or 2")
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  expect_error(plot_cn_heatmap(hm_result("normal")), "needs a tumour-mode run")
+  expect_error(plot_cn_heatmap(tb[, -"end"]), "plot_cn_heatmap: the segment table needs columns")
+  expect_error(plot_cn_heatmap(res, max_cn = 2), "`max_cn` must be one whole number >= 3")
+  expect_error(plot_cn_heatmap(res, chroms = "chr9"), "chromosome\\(s\\) not in the data: chr9")
+  expect_error(plot_cn_heatmap(res, annotate = data.frame(x = 1)), "`annotate` needs a `row` column")
+  expect_error(plot_cn_heatmap(res, loh = "side"), "should be one of")
+})
+
+test_that("plot_cn_heatmap: total fill relative to the baseline, the strip, the panel and none", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  res = hm_result()
+  hd = cn_heatmap_data(res)
+  tcol = hm_total_colours(8)
+  # rows: C2 at y = 3 (top), C1 at y = 2, N0 at y = 1; chr2 starts at 100e6, chrX at 180e6
+  p = plot_cn_heatmap(hd, loh = "strip")
+  expect_s3_class(p, "ggplot")
+  expect_false(inherits(p, "patchwork"))
+  b = ggplot2::ggplot_build(p)
+  expect_equal(b$layout$panel_params[[1]]$y.range, c(0.5, 3.5))
+  expect_identical(n_rect_layers(p), 1L)                           # background, total and strip in one layer
+  tl = layer_of(p, "GeomRect")
+  expect_identical(fill_at(p, tl, 25e6, 3), "#FBCDB4")           # C2 chr1 2:1: one copy above
+  expect_identical(fill_at(p, tl, 120e6, 3), toupper(tcol[["0"]]))  # C2 chr2 2:0: total at the baseline
+  expect_identical(fill_at(p, tl, 120e6, 2), "#7FB3D9")           # C1 chr2 1:0: one below
+  expect_identical(fill_at(p, tl, 200e6, 2), "#FBCDB4")           # C1 chrX 2:0 on a haploid chrX: one above
+  expect_identical(fill_at(p, tl, 200e6, 1), toupper(tcol[["0"]]))  # N0 chrX 1:0: haploid baseline
+  ds = strip_of(p, tl)
+  # the strip only where the minor allele differs from the baseline: C2 chr2 (LOH) and C1 chr2 first half
+  expect_identical(nrow(ds), 2L)
+  expect_identical(toupper(unique(ds$fill)), "#111111")
+  expect_equal(sort(ds$ymin), c(1.5, 2.5))
+  expect_equal(sort(ds$ymax), c(1.8, 2.8))                       # the lower 30 % of the row
+  # y axis: the clones from the top
+  expect_identical(b$layout$panel_params[[1]]$y$get_labels(), c("N0", "C1", "C2"))
+  # none: no strip
+  pn = plot_cn_heatmap(hd, loh = "none")
+  expect_identical(nrow(strip_of(pn, layer_of(pn, "GeomRect"))), 0L)
+  expect_identical(nrow(ggplot2::layer_data(pn, layer_of(pn, "GeomRect"))), 1L + nrow(hd$segments))
+  expect_identical(fill_at(pn, layer_of(pn, "GeomRect"), 25e6, 3), "#FBCDB4")
+  # panel: two heatmaps, the second the minor allele (black where it is lost, nothing else drawn on its baseline)
+  pp = plot_cn_heatmap(hd, loh = "panel")
+  expect_s3_class(pp, "patchwork")
+  expect_identical(length(pp$patches$plots) + 1L, 2L)
+  pm = pp[[2]]
+  expect_identical(fill_at(pm, layer_of(pm, "GeomRect"), 120e6, 3), "#111111")
+  expect_identical(nrow(ggplot2::layer_data(pm, layer_of(pm, "GeomRect"))), 1L + 2L)   # the background and two LOH segments
+  expect_s3_class(patchwork::patchworkGrob(pp), "gtable")
+  # chroms: subset and order of the axis
+  pc = plot_cn_heatmap(hd, loh = "none", chroms = c("chr2", "chr1"))
+  expect_identical(fill_at(pc, layer_of(pc, "GeomRect"), 10e6, 2), "#7FB3D9")  # C1 chr2 loss now at the left
+  expect_identical(ggplot2::ggplot_build(pc)$layout$panel_params[[1]]$x$get_labels(), c("2", "1"))
+})
+
+test_that("plot_cn_heatmap: cell level with faded, full or hidden inherited calls, the group bar and annotations", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  res = hm_result()
+  hd = cn_heatmap_data(res, level = "cell")
+  n = nrow(hd$rows)
+  y_of = function(cell) n - match(cell, hd$rows$row) + 1
+  an = data.frame(row = hd$rows$row, batch = rep(c("x", "y"), length.out = n))
+  p = plot_cn_heatmap(hd, loh = "none", raster = FALSE, annotate = an)
+  expect_s3_class(p, "patchwork")
+  expect_identical(length(p$patches$plots) + 1L, 3L)              # group bar, annotation bar, heatmap
+  ph = p[[3]]
+  tl = layer_of(ph, "GeomRect")
+  expect_identical(fill_at(ph, tl, 25e6, y_of("a1")), "#FBCDB4")
+  expect_identical(fill_at(ph, tl, 25e6, y_of("a2")), toupper(hm_blend("#fbcdb4")))   # inherited: 60 % toward white
+  expect_identical(hm_blend("#000000"), "#999999")
+  expect_identical(fill_at(ph, tl, 25e6, y_of("n1")), toupper(HM_NEUTRAL))            # no call: the background
+  # group boundaries
+  hl = ggplot2::layer_data(ph, layer_of(ph, "GeomHline"))
+  expect_equal(sort(hl$yintercept), sort(n - cumsum(rle(hd$rows$group)$lengths)[-5] + 0.5))
+  # the group bar: one rectangle per run of a group, C2 from the top
+  gb = ggplot2::layer_data(p[[1]], 1)
+  expect_identical(nrow(gb), 5L)
+  expect_equal(gb$ymax[gb$ymin < y_of("a1") & gb$ymax > y_of("a1")], n + 0.5)
+  expect_equal(gb$ymin[gb$ymin < y_of("a1") & gb$ymax > y_of("a1")], n - 6 + 0.5)
+  expect_s3_class(patchwork::patchworkGrob(p), "gtable")
+  pf = plot_cn_heatmap(hd, loh = "none", inherited = "full", raster = FALSE)[[2]]
+  expect_identical(fill_at(pf, layer_of(pf, "GeomRect"), 25e6, y_of("a2")), "#FBCDB4")
+  ph2 = plot_cn_heatmap(hd, loh = "none", inherited = "hide", raster = FALSE)[[2]]
+  expect_identical(fill_at(ph2, layer_of(ph2, "GeomRect"), 25e6, y_of("a2")), toupper(HM_NEUTRAL))
+  expect_identical(nrow(ggplot2::layer_data(ph2, layer_of(ph2, "GeomRect"))), 1L + sum(!hd$segments$faded))
+  # passing on to cn_heatmap_data
+  p2 = plot_cn_heatmap(res, level = "cell", min_frag = 20e3, loh = "panel", raster = FALSE)
+  expect_s3_class(patchwork::patchworkGrob(p2), "gtable")
+})
+
+test_that("plot_cn_heatmap on a table: cn_a / cn_b, state, row order from factor levels, max_cn and the auto switch", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  tb = data.frame(row = factor(c("t2", "t1", "t1"), levels = c("t1", "t2", "t3")), chrom = c("chr1", "chr1", "chr2"),
+                  start = c(0, 0, 0), end = c(50e6, 50e6, 30e6), cn_a = c(0, 12, 1), cn_b = c(4, 0, 1))
+  hd = cn_heatmap_data(tb)
+  expect_identical(hd$level, "table")
+  expect_identical(hd$rows$row, c("t1", "t2", "t3"))               # factor levels, t3 without segments
+  expect_equal(hd$segments[row == "t2", c(major, minor)], c(4, 0))
+  p = plot_cn_heatmap(tb, loh = "strip")
+  tl = layer_of(p, "GeomRect")
+  # t1 on top (y = 3): 12:0 clamped to max_cn 8; t2 (y = 2): 4 copies
+  expect_identical(fill_at(p, tl, 10e6, 3), "#67001F")
+  expect_identical(fill_at(p, tl, 10e6, 2), toupper(hm_total_colours(8)[["2"]]))
+  expect_identical(ggplot2::ggplot_build(p)$layout$panel_params[[1]]$y$get_labels(), c("t3", "t2", "t1"))
+  # max_cn 5: three red steps, the stops of the ramp; the legend ends with "5 or more"
+  p5 = plot_cn_heatmap(tb, loh = "none", max_cn = 5)
+  expect_identical(fill_at(p5, layer_of(p5, "GeomRect"), 10e6, 2), "#DE644E")
+  expect_identical(fill_at(p5, layer_of(p5, "GeomRect"), 10e6, 3), "#67001F")
+  expect_identical(tail(hm_total_labels(5), 1), "5 or more")
+  expect_identical(hm_total_labels(8), c("0", "1", "2", "3", "4", "5", "6", "7", "8 or more"))
+  # state column; haploid passed on
+  ts = data.frame(row = c("r1", "r2"), chrom = "chrX", start = 0, end = 1e6, state = c("1:0", "2:0"))
+  ps = plot_cn_heatmap(ts, loh = "none", haploid = "chrX")
+  expect_identical(fill_at(ps, layer_of(ps, "GeomRect"), 5e5, 2), toupper(HM_NEUTRAL))  # r1 1:0 at the haploid baseline
+  expect_identical(fill_at(ps, layer_of(ps, "GeomRect"), 5e5, 1), "#FBCDB4")
+  # auto: the strip up to 60 rows, the panel above
+  many = function(k) data.frame(row = sprintf("r%02d", seq_len(k)), chrom = "chr1", start = 0, end = 1e6, major = 2, minor = 0)
+  p60 = plot_cn_heatmap(many(60), raster = FALSE)
+  expect_false(inherits(p60, "patchwork"))
+  expect_identical(nrow(strip_of(p60, layer_of(p60, "GeomRect"))), 60L)
+  p61 = plot_cn_heatmap(many(61), raster = FALSE)
+  expect_s3_class(p61, "patchwork")
+  expect_identical(p61[[2]]$labels$title, "Minor-allele copies")
+  # a group column gives the group bar
+  g = cbind(many(4), group = c("x", "x", "y", "y"))
+  expect_s3_class(plot_cn_heatmap(g, loh = "none"), "patchwork")
+})
