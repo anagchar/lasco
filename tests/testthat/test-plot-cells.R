@@ -802,6 +802,8 @@ test_that("clone_tracks and plot_clone_tracks draw a clone pseudobulk from a tum
   expect_equal(clone_tracks(out), ct)
   expect_identical(clone_tracks(res, clones = ct$meta$clone[1])$meta$clone, ct$meta$clone[1])
   expect_error(clone_tracks(res, clones = "nope"), "without segments or profiles")
+  expect_output(print(ct), sprintf("<clone_tracks> %d clones: %s", nrow(ct$meta), paste(ct$meta$clone, collapse = ", ")),
+                fixed = TRUE)
   # the plot: one window size, the BAF of windows with min_hap votes, one expected line per diploid segment
   k = ct$meta[normal == FALSE, clone][1]
   p = plot_clone_tracks(ct, k, raster = FALSE)

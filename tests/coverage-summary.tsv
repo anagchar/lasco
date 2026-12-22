@@ -17,9 +17,9 @@ R/io.R	386	346	89.6
 R/medicc2.R	220	205	93.2
 R/medicc2_cells.R	216	191	88.4
 R/normalise.R	152	140	92.1
-R/plot_cells.R	565	528	93.5
+R/plot_cells.R	565	530	93.8
 R/plot_heatmap.R	352	336	95.5
 R/simulate.R	257	249	96.9
 R/utils.R	93	89	95.7
 R/window_allelic.R	150	144	96.0
-TOTAL	9201	8693	94.5
+TOTAL	9201	8695	94.5

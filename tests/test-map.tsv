@@ -3641,7 +3641,7 @@ R/plot_cells.R	plot_track_unit	plot-cells
 R/plot_cells.R	plot_track_unit	plot-heatmap
 R/plot_cells.R	points_layer	plot-cells
 R/plot_cells.R	print.cell_tracks	
-R/plot_cells.R	print.clone_tracks	
+R/plot_cells.R	print.clone_tracks	plot-cells
 R/plot_cells.R	raster_ok	call-scn
 R/plot_cells.R	raster_ok	plot-cells
 R/plot_cells.R	raster_ok	plot-heatmap
