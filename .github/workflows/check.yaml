@@ -355,8 +355,10 @@ jobs:
           if (!is.na(cpus)) options(Ncpus = cpus)
           filter = Sys.getenv("FILTER")
           # the check reporter prints the failures; stop_on_failure = FALSE returns the results, checked below
+          t0 = Sys.time()
           res = testthat::test_dir("tests/testthat", package = "lasco", load_package = "installed", filter = filter,
                                    reporter = "check", stop_on_failure = FALSE)
+          wall = round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1)
           df = as.data.frame(res)
           # one row per test file the filter selects (as testthat does), also those that recorded no test
           test_name = function(f) sub("^test[-_]?", "", sub("\\.[rR]$", "", basename(f)))
@@ -369,15 +371,18 @@ jobs:
                               passed = per_file(function(d) sum(d$passed)), failed = per_file(function(d) sum(d$failed)),
                               skipped = per_file(function(d) sum(d$skipped)), errors = per_file(function(d) sum(d$error)),
                               warnings = per_file(function(d) sum(d$warning)),
-                              seconds = per_file(function(d) round(sum(d$real), 1)))
+                              # per-file times only when serial (testthat records none from parallel workers)
+                              seconds = per_file(function(d) round(sum(d$real), 1)), shard_seconds = wall)
           out = file.path(Sys.getenv("RUNNER_TEMP"), "counts")
           dir.create(out, showWarnings = FALSE)
           write.table(counts, file.path(out, sprintf("counts-%s-%s-%s.tsv", counts$os[1], counts$r[1], counts$shard[1])),
                       sep = "\t", quote = FALSE, row.names = FALSE)
           num = c("tests", "expectations", "passed", "failed", "skipped", "errors", "warnings", "seconds")
+          cat(sprintf("shard wall time: %.1f min\n", wall / 60))
           cat(c(sprintf("### R tests: %s, R %s, shard %s", counts$os[1], counts$r[1], counts$shard[1]), "",
                 paste0("| test file | ", paste(num, collapse = " | "), " |"), paste0("|---", strrep("|---:", length(num)), "|"),
-                sprintf("| %s | %s |", counts$test_file, do.call(paste, c(counts[num], sep = " | "))), ""),
+                sprintf("| %s | %s |", counts$test_file, do.call(paste, c(counts[num], sep = " | "))), "",
+                sprintf("Shard wall time: %.1f min", wall / 60), ""),
               file = Sys.getenv("GITHUB_STEP_SUMMARY"), sep = "\n", append = TRUE)
           for (n in counts$test_file[counts$tests == 0]) cat(sprintf("::warning::test file %s recorded no test\n", n))
           if (sum(df$failed) > 0 || any(df$error)) {
@@ -420,7 +425,7 @@ jobs:
           num = ["tests", "expectations", "passed", "failed", "skipped", "errors", "warnings"]
           problems = []
           out = ["## R tests per platform", "", f"{len(plan)} test files planned in {len(shards)} shards.", "",
-                 "| platform | test files | " + " | ".join(num) + " | minutes |", "|---|---:" + "|---:" * len(num) + "|---:|"]
+                 "| platform | test files | " + " | ".join(num) + " | test minutes (sum over shards) | longest shard |", "|---|---:" + "|---:" * len(num) + "|---:|---:|"]
           keys = [(p["os"], p["r"]) for p in platforms]
           for os_, r in keys:
               mine = [x for x in rows if (x["os"], x["r"]) == (os_, r)]
@@ -437,8 +442,9 @@ jobs:
                   if x["test_file"] in plan and x["shard"] != plan[x["test_file"]]:
                       problems.append(f"{where}: test file {x['test_file']} ran in shard {x['shard']}, planned in {plan[x['test_file']]}")
               tot = [sum(int(float(x[c])) for x in mine) for c in num]
-              mins = sum(float(x["seconds"]) for x in mine) / 60
-              out.append(f"| {where} | {len(n)} | " + " | ".join(str(t) for t in tot) + f" | {mins:.1f} |")
+              walls = {x["shard"]: float(x["shard_seconds"]) / 60 for x in mine}
+              mins, longest = sum(walls.values()), max(walls.values(), default=0)
+              out.append(f"| {where} | {len(n)} | " + " | ".join(str(t) for t in tot) + f" | {mins:.1f} | {longest:.1f} |")
           for x in rows:
               if (x["os"], x["r"]) not in keys:
                   problems.append(f"counts for an unplanned platform: {x['os']}, R {x['r']} ({x['test_file']})")
