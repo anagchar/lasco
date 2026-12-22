@@ -52,8 +52,8 @@ test_that("cell_tracks returns depth, oriented BAF and fitted segments that foll
   expect_s3_class(tr, "cell_tracks")
   expect_identical(attr(tr, "orient"), "clone")
   expect_setequal(names(tr), c("depth", "baf", "fit", "meta", "genome"))
-  expect_setequal(unique(tr$depth$size), c(1e6, 5e6, 1e7))      # 1 Mb, agg and the further sizes of `bins`
-  expect_setequal(unique(tr$baf$size), c(5e6, 1e7))              # agg and the sizes of `bins` above it
+  expect_setequal(unique(tr$depth$size), c(1e6, 5e6))           # 1 Mb and agg, as in 0.2.2 (no further `bins`)
+  expect_identical(unique(tr$baf$size), 5e6)                     # agg
   asg = res$assignments
   ct = function(k) asg[clone == k, cell]
   # cloneB chr1 CN-LOH: clone-oriented BAF near 1 (major haplotype); normal cells near 0.5
@@ -534,13 +534,19 @@ test_that("cell_tracks: bins add depth and BAF sizes; the rows of earlier versio
   feat = pc_features()
   res = pc_result(feat)
   cb = res$assignments[clone == "CB", cell][1:3]
-  tr = cell_tracks(feat, res, cells = cb)
+  tr = cell_tracks(feat, res, cells = cb, bins = c(1e6, 5e6, 1e7))
   expect_identical(attr(tr, "agg"), 5e6)
   expect_identical(attr(tr, "bins"), c(1e6, 5e6, 1e7))
-  # without further bins: the depth (1 Mb, agg) and BAF (agg) of earlier versions, which the defaults contain unchanged
-  t0 = cell_tracks(feat, res, cells = cb, bins = numeric())
+  expect_setequal(unique(tr$depth$size), c(1e6, 5e6, 1e7))
+  expect_setequal(unique(tr$baf$size), c(5e6, 1e7))              # agg and the sizes of `bins` above it
+  # the default (no further bins): the depth (1 Mb, agg) and BAF (agg) of earlier versions, which the explicit bins
+  # contain unchanged
+  t0 = cell_tracks(feat, res, cells = cb)
+  expect_identical(attr(t0, "bins"), numeric())
+  expect_identical(eval(formals(cell_tracks)$bins), numeric())
   expect_setequal(unique(t0$depth$size), c(1e6, 5e6))
   expect_identical(unique(t0$baf$size), 5e6)
+  expect_equal(cell_tracks(feat, res, cells = cb, bins = NULL), t0)
   expect_equal(tr$depth[size %in% c(1e6, 5e6)], t0$depth)
   expect_equal(tr$baf[size == 5e6], t0$baf)
   expect_identical(names(tr$baf), c("cell", "chrom", "start", "end", "nA", "n_hap", "baf", "se", "size"))
@@ -555,7 +561,7 @@ test_that("cell_tracks: bins add depth and BAF sizes; the rows of earlier versio
   expect_equal(unique(tr$fit$baseline), 2)
   expect_error(cell_tracks(feat, res, cells = cb, bins = 5e5), "at least 1e6")
   # orient = "none" also gets every BAF size
-  expect_setequal(unique(cell_tracks(feat, res, cells = cb[1], orient = "none")$baf$size), c(5e6, 1e7))
+  expect_setequal(unique(cell_tracks(feat, res, cells = cb[1], orient = "none", bins = 1e7)$baf$size), c(5e6, 1e7))
 })
 
 test_that("style = \"classic\" draws the figure of 0.2.2, also from tracks of earlier versions", {
@@ -588,7 +594,36 @@ test_that("style = \"classic\" draws the figure of 0.2.2, also from tracks of ea
     expect_identical(l5$colour, unname(lasco:::state_colours(f$label)[f$label]))
     expect_identical(as.character(l5$linetype), ifelse(f$source == "inherited", "22", "solid"))
     expect_identical(nrow(ggplot2::layer_data(pn[[2]], 3)), nrow(tr$baf[cell == cc & size == 5e6 & n_hap >= 3]))
+    # the cn style of the old tracks (no `contrast`): the clone's contrast recovered from the expected log2 of its
+    # segments off the baseline, so the depth points of chr2 (1:1, base 2) sit at base * 2^(log2 / c) with the
+    # fixture's c = 0.8, as from the new tracks; a clone without such a segment gets c = 1
+    expect_identical(unique(f$contrast), 0.8)
+    off = any(f$cn != f$base)
+    if (cc %in% res$assignments[clone == "CA", cell]) expect_true(off)   # CA: the chr21 gain
+    co = plot_cell_tracks(old, cc, raster = FALSE, bin = 5e6)[[1]]
+    lo = ggplot2::layer_data(co, pc_layer_of(co, "GeomPoint"))
+    g2 = tr$genome[chrom == "chr2"]
+    # chr2's points: window midpoints from its offset to half a window past its end (chr3's first is a full window on)
+    yo = lo$y[lo$x > g2$offset & lo$x < g2$offset + g2$len + 2.5e6]
+    lr = tr$depth[cell == cc & size == 5e6 & chrom == "chr2", log2]
+    expect_length(yo, length(lr))
+    expect_identical(unique(f[chrom == "chr2", base]), 2)
+    top = attr(tr, "cn_max") + 0.6
+    c_old = if (off) 0.8 else 1
+    expect_equal(sort(yo), sort(pmin(2 * 2^(lr / c_old), top)))
+    if (off) {
+      expect_false(isTRUE(all.equal(sort(yo), sort(pmin(2 * 2^lr, top)))))
+      cn = plot_cell_tracks(tr, cc, raster = FALSE, bin = 5e6)[[1]]
+      expect_equal(lo$y, ggplot2::layer_data(cn, pc_layer_of(cn, "GeomPoint"))$y)
+    }
   }
+  expect_true(any(cells %in% res$assignments[clone == "CA", cell]))
+  # the recovered contrast per clone: the median ratio on segments off the baseline, 1 for a clone without one
+  oc = lasco:::old_contrast
+  fo = data.table(clone = c("A", "A", "A", "B", NA), cn = c(3, 1, 2, 2, 3), base = 2,
+                  log2_exp = c(0.8 * log2(3 / 2), 0.7 * log2(1 / 2), 0, 0, log2(3 / 2)))
+  expect_equal(oc(fo), c(0.75, 0.75, 0.75, 1, 1))
+  expect_identical(oc(fo[, !"log2_exp"]), rep(1, 5))
 })
 
 test_that("bin = \"auto\" picks the window size by the fragment count; a number forces it", {
@@ -609,7 +644,7 @@ test_that("bin = \"auto\" picks the window size by the fragment count; a number 
   feat = pc_features()
   res = pc_result(feat)
   cb = res$assignments[clone == "CB", cell][1]
-  tr = cell_tracks(feat, res, cells = cb)
+  tr = cell_tracks(feat, res, cells = cb, bins = c(1e6, 5e6, 1e7))
   nf = tr$meta$n_frag
   want = if (nf >= 1e5) 1e6 else if (nf >= 2e4) 5e6 else 1e7
   p = plot_cell_tracks(tr, cb, raster = FALSE)
@@ -624,6 +659,11 @@ test_that("bin = \"auto\" picks the window size by the fragment count; a number 
   p10 = plot_cell_tracks(tr, cb, raster = FALSE, bin = 1e7)
   expect_identical(nrow(ggplot2::layer_data(p10[[2]], pc_layer_of(p10[[2]], "GeomPoint"))), nrow(tr$baf[size == 1e7 & n_hap >= 3]))
   expect_error(plot_cell_tracks(tr, cb, bin = 2e6), "`bin` must be")
+  # tracks with the default bins (1 Mb and agg): "auto" chooses among those
+  t0 = cell_tracks(feat, res, cells = cb)
+  expect_match(plot_cell_tracks(t0, cb, raster = FALSE)[[1]]$labels$title,
+               sprintf("%g Mb bins", lasco:::pick_bin("auto", nf, c(1e6, 5e6)) / 1e6))
+  expect_error(plot_cell_tracks(t0, cb, bin = 1e7), "`bin` must be")
   # point size grows as the number of points shrinks (a genome of 1 Mb windows, of 5 Mb, of 10 Mb)
   ps = lasco:::track_point_size
   expect_lt(ps(3000), ps(600))
@@ -631,13 +671,12 @@ test_that("bin = \"auto\" picks the window size by the fragment count; a number 
   expect_identical(ggplot2::layer_data(p1[[1]], pt)$size[1], ps(nrow(tr$depth[size == 1e6])))
 })
 
-test_that("the copy-number axis ends at the highest call of the result: at least 4, at most max_cn and 8", {
+test_that("the copy-number axis ends at the highest call of the result: at least 4, at most 8", {
   ax = lasco:::cn_axis_max
   expect_identical(ax(c(2, 3)), 4)
   expect_identical(ax(4), 4)
   expect_identical(ax(6), 6)
   expect_identical(ax(12), 8)
-  expect_identical(ax(7, max_cn = 5), 5)
   expect_identical(ax(numeric()), 4)
   feat = pc_features()
   res = pc_result(feat)
@@ -647,8 +686,9 @@ test_that("the copy-number axis ends at the highest call of the result: at least
   # a 4:2 in a clone none of the plotted cells belongs to sets the axis of every cell's plot
   r6 = res; r6$segments = copy(res$segments)[clone == "CA" & chrom == "chr8", state := "4:2"]
   expect_identical(attr(cell_tracks(feat, r6, cells = cb), "cn_max"), 6)
+  # not capped at the run's max_cn (a clone with a baseline above 2 can be called above it)
   r6$params = list(tumour = list(max_cn = 5))
-  expect_identical(attr(cell_tracks(feat, r6, cells = cb), "cn_max"), 5)
+  expect_identical(attr(cell_tracks(feat, r6, cells = cb), "cn_max"), 6)
   r12 = res; r12$segments = copy(res$segments)[clone == "CA" & chrom == "chr8", state := "9:3"]
   expect_identical(attr(cell_tracks(feat, r12, cells = cb), "cn_max"), 8)
   # normal mode: the nominal states of the events (an amp, 3:1)
@@ -794,7 +834,7 @@ test_that("clone_tracks and plot_clone_tracks draw a clone pseudobulk from a tum
   expect_equal(f$f_exp, 0.5 + a_ * (nA_of(f$state) / f$cn - 0.5))
   expect_true(all(is.na(ct$fit[ploidy == 1L, f_exp])))
   expect_equal(ct$fit$contrast, cl$c[match(ct$fit$clone, cl$clone)])
-  expect_identical(attr(ct, "cn_max"), lasco:::cn_axis_max(max(nA_of(sg$state) + nB_of(sg$state)), res$params$tumour$max_cn))
+  expect_identical(attr(ct, "cn_max"), lasco:::cn_axis_max(max(nA_of(sg$state) + nB_of(sg$state))))
   # the same from the written run directory
   out = file.path(tempdir(), "plotcells_clone_tracks_run")
   unlink(out, recursive = TRUE)
@@ -834,7 +874,7 @@ test_that("cells and clones without any BAF window plot in both styles", {
   feat = pc_features()
   res = pc_result(feat)
   cb = res$assignments[clone == "CB", cell][1]
-  tr = cell_tracks(feat, res, cells = cb)
+  tr = cell_tracks(feat, res, cells = cb, bins = c(1e6, 5e6, 1e7))
   tr$baf = tr$baf[0]
   for (st in c("cn", "classic")) {
     p = plot_cell_tracks(tr, cb, raster = FALSE, style = st)
@@ -873,8 +913,11 @@ test_that("plot_cells.R: --style, --bin and the clone profiles of a tumour run",
   cl = shQuote(paste(res$cells$cell[1:2], collapse = ";"))
   od = file.path(tempdir(), "plotcells_cli_tum_out")
   unlink(od, recursive = TRUE)
-  log = run("--run", rd, "--features", ff, "--out", od, "--cells", cl, "--cores", "1", "--heatmap", "off", "--bin", "1e6")
+  log = run("--run", rd, "--features", ff, "--out", od, "--cells", cl, "--cores", "1", "--heatmap", "off", "--bin", "1e6",
+            "--save-tracks")
   expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  # the script asks cell_tracks() for 1, 5 and 10 Mb windows (the default bins of cell_tracks() give 1 Mb and agg)
+  expect_setequal(unique(readRDS(file.path(od, "tracks.rds"))$depth$size), c(1e6, 5e6, 1e7))
   expect_true(file.exists(file.path(od, "clone_profiles.pdf")))
   expect_true(any(grepl(sprintf("clone_profiles.pdf: %d clones", length(unique(res$segments$clone))), log, fixed = TRUE)),
               info = paste(log, collapse = "\n"))
@@ -892,6 +935,7 @@ test_that("plot_cells.R: --style, --bin and the clone profiles of a tumour run",
              list(args = c("--bin", "-5"), msg = "--bin must be auto or a window size (bp)"),
              list(args = c("--clone-profiles", "maybe"), msg = "--clone-profiles must be on or off"),
              list(args = c("--bin", "2e6", "--tracks", tf, "--out", od2), msg = "--bin 2000000 is not a window size of the tracks"),
+             list(args = c("--bin", "1e7", "--tracks", tf, "--out", od2), msg = "--bin 10000000 is not a window size of the tracks (1000000, 5000000)"),
              list(args = c("--bin"), msg = "--bin needs a value"))
   for (b in bad) {
     log = run("--run", rd, b$args)
@@ -900,7 +944,7 @@ test_that("plot_cells.R: --style, --bin and the clone profiles of a tumour run",
     expect_true(any(grepl("Usage: plot_cells.R --run", log, fixed = TRUE)), info = b$msg)
   }
   # without --tracks a size the tracks will not have stops before anything is read or computed (1 Mb, --agg and the
-  # default bins); --agg makes its size valid
+  # 5 and 10 Mb the script asks for); --agg makes its size valid
   od3 = file.path(tempdir(), "plotcells_cli_tum_out3")
   unlink(od3, recursive = TRUE)
   log = run("--run", rd, "--features", ff, "--out", od3, "--bin", "2e6")

@@ -55,8 +55,8 @@ genome_layout = function(windows) {
 #'
 #' Builds, for a set of cells, the data behind [plot_cell_tracks()]:
 #' - `depth`: per cell and window the log2 ratio `log2((x + 0.5) / (e + 0.5))` of the features' 1 Mb windows, of
-#'   `agg` windows and of the other window sizes of `bins` (`size` tells them apart; the plots draw one size per
-#'   figure, see [plot_cell_tracks()]). As in [clone_profiles()], relative to the reference pool when it has at least `min_ref` cells
+#'   `agg` windows and of the further window sizes of `bins`, if any (`size` tells them apart; the plots draw one size
+#'   per figure, see [plot_cell_tracks()]). As in [clone_profiles()], relative to the reference pool when it has at least `min_ref` cells
 #'   and centred on the cell's autosomal median, so the track is on the scale of the clone segments. The
 #'   copy-number baseline (`base`, the copy number at log2 0) follows the caller's expected depth. Tumour mode: the
 #'   chromosome's ploidy with a reference pool, else 2 whatever the features' depth method (as [caller_tumour()]
@@ -66,7 +66,8 @@ genome_layout = function(windows) {
 #'   When the result's `clones` has a `baseline` column (the clone's ploidy baseline B, with absolute copy-number
 #'   states), `base` is scaled by B / 2 for the cell's clone (NA or no column: 2, i.e. unchanged).
 #' - `baf`: per cell and window the oriented haplotype-A fraction `nA / (nA + nB)` of the cell's molecule votes, in
-#'   `agg` windows and in the windows of every size of `bins` above `agg` (`size`; each size oriented on its own windows).
+#'   `agg` windows and in the windows of every size of `bins` above `agg`, if any (`size`; each size oriented on its
+#'   own windows).
 #'   Phase blocks are oriented with [orient_blocks()] (ties dropped) by a leave-one-out pseudobulk: of the cell's
 #'   clone (`orient = "clone"`, the confirmation's orientation) or of all cells (`"pseudobulk"`); `"none"` keeps
 #'   the phased haplotypes as they are (meaningful with chromosome-wide phasing). `"auto"`: `"clone"` in tumour mode,
@@ -91,8 +92,11 @@ genome_layout = function(windows) {
 #'
 #' Attribute `cn_max`: the upper end of the copy-number axis of [plot_cell_tracks()], the highest called total copy
 #' number of the result (its clone segments in tumour mode, the nominal states of its events in normal mode; all of
-#' them, not only those of `cells`), at most the run's `max_cn` (tumour mode, when the result records it) and 8, at
-#' least 4.
+#' them, not only those of `cells`), at least 4 and at most 8.
+#'
+#' With the default `bins` the tables are those of earlier versions (depth at 1 Mb and `agg`, BAF at `agg`), plus
+#' the `size` column of `baf` and the `contrast` and `baseline` columns of `fit`. `bins = c(1e6, 5e6, 1e7)` (as the
+#' command-line script asks for) adds the 10 Mb windows, which [plot_cell_tracks()] draws for shallow cells.
 #' @param features features object ([cell_features()]) with `win`, `votes` and `atoms`
 #' @param result caller result ([call_scn()] or [read_lasco()])
 #' @param cells cells to return (default: the result's cells that are in the features)
@@ -102,19 +106,20 @@ genome_layout = function(windows) {
 #' @param phase_span phase-set cap of the oriented BAF (bp): NULL = the span the result's run applied, on the
 #'   chromosomes it applied it to (none for a result without one), a number overrides it on every chromosome, `Inf` =
 #'   no cap
-#' @param bins further window sizes of the depth and BAF (bp, each at least 1e6): the plots pick one of them per cell
-#'   (see [plot_cell_tracks()])
+#' @param bins further window sizes of the depth and BAF (bp, each at least 1e6; default none): the plots pick one of
+#'   the sizes per cell (see [plot_cell_tracks()]), e.g. `c(1e6, 5e6, 1e7)` for 10 Mb windows of shallow cells
 #' @return list of data.tables `depth` (cell, chrom, start, end, size, log2), `baf` (cell, chrom, start, end, nA,
 #'   n_hap, baf, se, size), `fit` (cell, clone, chrom, start, end, state, cn, label, source, ploidy, base, log2_exp,
 #'   f_exp, contrast, baseline), `meta` and `genome`; attributes `orient`, `mode`, `agg`, `bins` and `cn_max`, and
 #'   `phase_span` when the BAF used a cap
 #' @export
 cell_tracks = function(features, result, cells = NULL, agg = 5e6, orient = c("auto", "clone", "pseudobulk", "none"),
-                       min_ref = 30, phase_span = NULL, bins = c(1e6, 5e6, 1e7)) {
+                       min_ref = 30, phase_span = NULL, bins = numeric()) {
   orient = match.arg(orient)
   result = relabel_legacy(result)
   if (!is.null(phase_span) && !(is.numeric(phase_span) && length(phase_span) == 1L && !is.na(phase_span) && phase_span > 0))
     stop("cell_tracks: `phase_span` must be NULL or one number > 0 (bp; Inf = no cap)", call. = FALSE)
+  if (is.null(bins)) bins = numeric()
   if (!(is.numeric(bins) && all(is.finite(bins)) && all(bins >= 1e6)))
     stop("cell_tracks: `bins` must be window sizes of at least 1e6 (bp)", call. = FALSE)
   bins = sort(unique(as.numeric(bins)))
@@ -277,7 +282,7 @@ cell_tracks = function(features, result, cells = NULL, agg = 5e6, orient = c("au
 
   structure(list(depth = depth[], baf = baf[], fit = fit[], meta = meta[], genome = genome_layout(win$windows)),
             orient = orient, mode = mode, phase_span = if (capped) span, agg = agg, bins = bins,
-            cn_max = cn_axis_max(result_cn_max(result, haploid), result$params$tumour$max_cn),
+            cn_max = cn_axis_max(result_cn_max(result, haploid)),
             class = c("cell_tracks", "list"))
 }
 utils::globalVariables(c("src", "i.src", "c_", "a_", "log2_exp", "f_exp", "n_confirmed", "n_inherited", "baf", "se",
@@ -304,14 +309,12 @@ result_cn_max = function(result, haploid = character()) {
   if (length(cn)) max(cn) else NA_real_
 }
 
-# upper end of the copy-number axis of the track plots: the highest called copy number `x`, at most the run's `max_cn`
-# (when recorded) and 8, at least 4
-cn_axis_max = function(x, max_cn = NULL) {
+# upper end of the copy-number axis of the track plots: the highest called copy number `x`, at least 4, at most 8 (not
+# the run's `max_cn`: a clone with a baseline above 2 can be called above it, and its calls already reflect it)
+cn_axis_max = function(x) {
   x = suppressWarnings(max(as.numeric(x), na.rm = TRUE))
   if (!is.finite(x)) x = 4
-  cap = 8
-  if (is.numeric(max_cn) && length(max_cn) == 1 && is.finite(max_cn)) cap = min(cap, max_cn)
-  max(4, min(x, cap))
+  max(4, min(x, 8))
 }
 
 # one neutral segment per chromosome and cell
@@ -414,7 +417,7 @@ clone_tracks = function(result, clones = NULL) {
                     size = nc$size[match(keep, nc$clone)])
   g = genome_layout(rbind(prof[, .(chrom, end)], seg[, .(chrom, end = as.numeric(end))]))
   structure(list(depth = depth[], baf = baf[], fit = fit[], meta = meta[], genome = g), mode = "tumour",
-            cn_max = cn_axis_max(result_cn_max(result), result$params$tumour$max_cn), class = c("clone_tracks", "list"))
+            cn_max = cn_axis_max(result_cn_max(result)), class = c("clone_tracks", "list"))
 }
 utils::globalVariables(c("pbase", "i.pbase", "i.c_", "i.a_", "i.b_", "n_cells", "attenuation"))
 
@@ -537,7 +540,9 @@ raster_ok = function() {
 #'   mode), with light lines at every whole copy number. The axis reaches `cn_max` copies (points above are drawn on
 #'   its top edge). One window size per figure (`bin`, named in the title): with `bin = "auto"` 1 Mb for a cell with at
 #'   least 100,000 fragments, 5 Mb from 20,000, else 10 Mb (5 Mb when the fragment count is unknown; the nearest
-#'   size the tracks have when they lack it). Points are larger the fewer windows there are. The fitted copy number
+#'   size the tracks have when they lack it: tracks of `cell_tracks()` with its default `bins` have 1 Mb and `agg`
+#'   windows only, `cell_tracks(bins = c(1e6, 5e6, 1e7))` adds the 10 Mb windows for shallow cells). Points are
+#'   larger the fewer windows there are. The fitted copy number
 #'   is a thin dark line; segments off the baseline or with LOH longer than 8 Mb carry their nA:nB state above it.
 #' - Oriented B-allele fraction in windows of the same size, but not below the tracks' `agg` windows (BAF of single
 #'   cells is too sparse at 1 Mb), with thin dark lines at the expected major and minor fractions (none on haploid
@@ -556,7 +561,8 @@ raster_ok = function() {
 #' (labelled when longer than 20 Mb), with segments confirmed in the cell outlined. Segments are coloured by state
 #' label; inherited segments are dashed. `bin` and `cn_max` do not apply to it, `ylim_log2` only to it.
 #'
-#' Tracks of earlier versions (1 Mb and `agg` windows only, no `contrast`) plot in both styles. Needs ggplot2 and
+#' Tracks of earlier versions (1 Mb and `agg` windows only, no `contrast`) plot in both styles; the cn style recovers
+#' each clone's contrast from the expected log2 of its segments off the baseline. Needs ggplot2 and
 #' patchwork (ggrastr, when installed, rasterises the points; when it cannot rasterise here, e.g. without a working
 #' Cairo, the points are drawn unrasterised, with one message per session).
 #' @param tracks [cell_tracks()] output
@@ -733,13 +739,27 @@ seg_under = function(p, f) {
 utils::globalVariables(c("id_", "m_", "k_", "s0", "s1", "len_", "d_", "i.id_", "x.k_", "x.len_", "x.s0", "x.s1", "i.m_",
                          "i.k_", "cnv", "col", "tkey", "mkey", "tcol", "mcol", "faded", "yl", "yt", "vj", "minor"))
 
+# the depth contrast of tracks of earlier versions (a fit without `contrast`), per clone from the expected log2 of its
+# segments off the baseline, log2_exp = c * log2(max(cn, 0.2) / base): the median of their ratios; 1 for a clone
+# without such a segment (every point then sits at the baseline, whatever c) or without `log2_exp`
+old_contrast = function(f) {
+  if (!all(c("log2_exp", "cn", "base") %in% names(f))) return(rep(1, nrow(f)))
+  cl = if ("clone" %in% names(f)) as.character(f$clone) else rep(NA_character_, nrow(f))
+  r = f$log2_exp / log2(pmax(f$cn, 0.2) / f$base)
+  ok = is.finite(r) & f$cn != f$base
+  m = tapply(r[ok], factor(cl[ok], exclude = NULL), stats::median)
+  out = as.vector(m)[match(cl, names(m))]
+  out[!is.finite(out)] = 1
+  out
+}
+
 # one figure's data: depth windows (chrom, start, end, log2), BAF windows (chrom, start, end, baf) and the fitted
 # segments (chrom, start, end, state, cn, ploidy, base, f_exp, contrast (optional), faded) on the genome axis, the
 # points keyed by the segment under them. `mirror`: also the minor fraction's line (cells; clone pseudobulks are
 # oriented to the major allele)
 track_unit = function(depth, baf, fit, g, mirror, title) {
   f = copy(fit)
-  if (!"contrast" %in% names(f)) f[, contrast := 1]
+  if (!"contrast" %in% names(f)) f[, contrast := old_contrast(f)]
   f[is.na(contrast), contrast := 1]
   f[, minor := pmin(nA_of(state), nB_of(state))]
   f[, tkey := hm_total_key(cn, ploidy, TRACK_MAX_CN)]

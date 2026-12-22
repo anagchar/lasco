@@ -48,7 +48,9 @@ the copy-number baseline of the fitted segment under the window and \code{c} the
 mode), with light lines at every whole copy number. The axis reaches \code{cn_max} copies (points above are drawn on
 its top edge). One window size per figure (\code{bin}, named in the title): with \code{bin = "auto"} 1 Mb for a cell with at
 least 100,000 fragments, 5 Mb from 20,000, else 10 Mb (5 Mb when the fragment count is unknown; the nearest
-size the tracks have when they lack it). Points are larger the fewer windows there are. The fitted copy number
+size the tracks have when they lack it: tracks of \code{cell_tracks()} with its default \code{bins} have 1 Mb and \code{agg}
+windows only, \code{cell_tracks(bins = c(1e6, 5e6, 1e7))} adds the 10 Mb windows for shallow cells). Points are
+larger the fewer windows there are. The fitted copy number
 is a thin dark line; segments off the baseline or with LOH longer than 8 Mb carry their nA:nB state above it.
 \item Oriented B-allele fraction in windows of the same size, but not below the tracks' \code{agg} windows (BAF of single
 cells is too sparse at 1 Mb), with thin dark lines at the expected major and minor fractions (none on haploid
@@ -69,7 +71,8 @@ size by the number of molecule votes) with the expected major / minor fractions;
 (labelled when longer than 20 Mb), with segments confirmed in the cell outlined. Segments are coloured by state
 label; inherited segments are dashed. \code{bin} and \code{cn_max} do not apply to it, \code{ylim_log2} only to it.
 
-Tracks of earlier versions (1 Mb and \code{agg} windows only, no \code{contrast}) plot in both styles. Needs ggplot2 and
+Tracks of earlier versions (1 Mb and \code{agg} windows only, no \code{contrast}) plot in both styles; the cn style recovers
+each clone's contrast from the expected log2 of its segments off the baseline. Needs ggplot2 and
 patchwork (ggrastr, when installed, rasterises the points; when it cannot rasterise here, e.g. without a working
 Cairo, the points are drawn unrasterised, with one message per session).
 }

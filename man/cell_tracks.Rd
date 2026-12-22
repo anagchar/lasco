@@ -12,7 +12,7 @@ cell_tracks(
   orient = c("auto", "clone", "pseudobulk", "none"),
   min_ref = 30,
   phase_span = NULL,
-  bins = c(1e+06, 5e+06, 1e+07)
+  bins = numeric()
 )
 }
 \arguments{
@@ -32,8 +32,8 @@ cell_tracks(
 chromosomes it applied it to (none for a result without one), a number overrides it on every chromosome, \code{Inf} =
 no cap}
 
-\item{bins}{further window sizes of the depth and BAF (bp, each at least 1e6): the plots pick one of them per cell
-(see \code{\link[=plot_cell_tracks]{plot_cell_tracks()}})}
+\item{bins}{further window sizes of the depth and BAF (bp, each at least 1e6; default none): the plots pick one of
+the sizes per cell (see \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}), e.g. \code{c(1e6, 5e6, 1e7)} for 10 Mb windows of shallow cells}
 }
 \value{
 list of data.tables \code{depth} (cell, chrom, start, end, size, log2), \code{baf} (cell, chrom, start, end, nA,
@@ -45,8 +45,8 @@ f_exp, contrast, baseline), \code{meta} and \code{genome}; attributes \code{orie
 Builds, for a set of cells, the data behind \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}:
 \itemize{
 \item \code{depth}: per cell and window the log2 ratio \code{log2((x + 0.5) / (e + 0.5))} of the features' 1 Mb windows, of
-\code{agg} windows and of the other window sizes of \code{bins} (\code{size} tells them apart; the plots draw one size per
-figure, see \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}). As in \code{\link[=clone_profiles]{clone_profiles()}}, relative to the reference pool when it has at least \code{min_ref} cells
+\code{agg} windows and of the further window sizes of \code{bins}, if any (\code{size} tells them apart; the plots draw one size
+per figure, see \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}). As in \code{\link[=clone_profiles]{clone_profiles()}}, relative to the reference pool when it has at least \code{min_ref} cells
 and centred on the cell's autosomal median, so the track is on the scale of the clone segments. The
 copy-number baseline (\code{base}, the copy number at log2 0) follows the caller's expected depth. Tumour mode: the
 chromosome's ploidy with a reference pool, else 2 whatever the features' depth method (as \code{\link[=caller_tumour]{caller_tumour()}}
@@ -56,7 +56,8 @@ else 2 (\code{model} depth); without a depth method in the features' notes, the 
 When the result's \code{clones} has a \code{baseline} column (the clone's ploidy baseline B, with absolute copy-number
 states), \code{base} is scaled by B / 2 for the cell's clone (NA or no column: 2, i.e. unchanged).
 \item \code{baf}: per cell and window the oriented haplotype-A fraction \code{nA / (nA + nB)} of the cell's molecule votes, in
-\code{agg} windows and in the windows of every size of \code{bins} above \code{agg} (\code{size}; each size oriented on its own windows).
+\code{agg} windows and in the windows of every size of \code{bins} above \code{agg}, if any (\code{size}; each size oriented on its
+own windows).
 Phase blocks are oriented with \code{\link[=orient_blocks]{orient_blocks()}} (ties dropped) by a leave-one-out pseudobulk: of the cell's
 clone (\code{orient = "clone"}, the confirmation's orientation) or of all cells (\code{"pseudobulk"}); \code{"none"} keeps
 the phased haplotypes as they are (meaningful with chromosome-wide phasing). \code{"auto"}: \code{"clone"} in tumour mode,
@@ -83,6 +84,9 @@ is treated as diploid throughout.
 \details{
 Attribute \code{cn_max}: the upper end of the copy-number axis of \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}, the highest called total copy
 number of the result (its clone segments in tumour mode, the nominal states of its events in normal mode; all of
-them, not only those of \code{cells}), at most the run's \code{max_cn} (tumour mode, when the result records it) and 8, at
-least 4.
+them, not only those of \code{cells}), at least 4 and at most 8.
+
+With the default \code{bins} the tables are those of earlier versions (depth at 1 Mb and \code{agg}, BAF at \code{agg}), plus
+the \code{size} column of \code{baf} and the \code{contrast} and \code{baseline} columns of \code{fit}. \code{bins = c(1e6, 5e6, 1e7)} (as the
+command-line script asks for) adds the 10 Mb windows, which \code{\link[=plot_cell_tracks]{plot_cell_tracks()}} draws for shallow cells.
 }

@@ -92,10 +92,12 @@ for (k in c("per_page", "chunk", "agg", "cores", "min_hap")) {
 if (!is.logical(a$save_tracks) || is.na(a$save_tracks)) fail("--save-tracks takes no value (or TRUE / FALSE)")
 for (k in c("tracks", "features", "dir", "sex", "centromeres", "out", "cells"))
   if (!is.character(a[[k]])) fail(sprintf("--%s needs a value", k))
-# --bin without --tracks: the tracks will have 1 Mb, --agg and the default `bins` of cell_tracks(); with --tracks, the
-# sizes of those tracks are checked once they are read
+# the window sizes the script asks cell_tracks() for, besides 1 Mb and --agg
+track_bins = c(1e6, 5e6, 1e7)
+# --bin without --tracks: the tracks will have 1 Mb, --agg and `track_bins`; with --tracks, the sizes of those tracks
+# are checked once they are read
 if (a$style == "cn" && !identical(bin, "auto") && !nzchar(a$tracks)) {
-  sizes = sort(unique(c(1e6, a$agg, eval(formals(lasco::cell_tracks)$bins))))
+  sizes = sort(unique(c(1e6, a$agg, track_bins)))
   if (!any(abs(sizes - bin) < 1e-6))
     fail(sprintf("--bin %s is not a window size of the tracks (%s)", format(bin, scientific = FALSE),
                  paste(format(sizes, scientific = FALSE, trim = TRUE), collapse = ", ")))
@@ -230,7 +232,7 @@ dir.create(out, showWarnings = FALSE, recursive = TRUE)
 
 if (!is.null(feat)) {
   cli_log(sprintf("cell_tracks: %d cells", length(cells)))
-  tr = cell_tracks(feat, res, cells = cells, agg = a$agg, orient = a$orient)
+  tr = cell_tracks(feat, res, cells = cells, agg = a$agg, orient = a$orient, bins = track_bins)
   rm(feat); invisible(gc())
 }
 tr$meta = tr$meta[cell %in% cells]
