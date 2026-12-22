@@ -836,6 +836,29 @@ test_that("plot_cells_pdf puts one legend on each page of the copy-number style"
   expect_length(pages, 0L)
 })
 
+test_that("ylim_log2 with the cn style: one message per call, also through plot_cells_pdf()", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  feat = pc_features()
+  res = pc_result(feat)
+  cb = res$assignments[clone == "CB", cell][1:3]
+  tr = cell_tracks(feat, res, cells = cb)
+  msg = "ylim_log2 applies to style = \"classic\" only; the cn style's axis is set by cn_max"
+  expect_message(plot_cell_tracks(tr, cb[1], raster = FALSE, ylim_log2 = c(-3, 3)), msg, fixed = TRUE)
+  expect_no_message(plot_cell_tracks(tr, cb[1], raster = FALSE))
+  expect_no_message(plot_cell_tracks(tr, cb[1], raster = FALSE, style = "classic", ylim_log2 = c(-3, 3)))
+  n = 0L
+  f = tempfile(fileext = ".pdf")
+  withCallingHandlers(plot_cells_pdf(tr, f, cells = cb, per_page = 2, raster = FALSE, ylim_log2 = c(-3, 3)),
+                      message = function(m) {
+                        if (grepl("ylim_log2", conditionMessage(m), fixed = TRUE)) n <<- n + 1L
+                        invokeRestart("muffleMessage")
+                      })
+  expect_identical(n, 1L)
+  expect_gt(file.size(f), 0)
+  expect_no_message(plot_cells_pdf(tr, f, cells = cb[1], raster = FALSE, style = "classic", ylim_log2 = c(-3, 3)))
+})
+
 test_that("clone_tracks and plot_clone_tracks draw a clone pseudobulk from a tumour-mode result", {
   skip_if_not_installed("ggplot2")
   skip_if_not_installed("patchwork")
@@ -882,6 +905,28 @@ test_that("clone_tracks and plot_clone_tracks draw a clone pseudobulk from a tum
                    nrow(ct$baf[clone == k]))
   for (i in 1:3) expect_s3_class(ggplot2::ggplot_build(p[[i]]), "ggplot_built")
   expect_error(plot_clone_tracks(ct, "nope"), "clone not in the tracks")
+  # a clone with ploidy baseline 3: the segments' base is the profile's base x 3 / 2, the expected log2 follows it,
+  # and the depth points sit at base * 2^(log2 / c)
+  r3 = res
+  r3$clones = copy(as.data.table(res$clones))
+  if (!"baseline" %in% names(r3$clones)) r3$clones[, baseline := NA_real_]
+  r3$clones[clone == k, baseline := 3]
+  c3 = clone_tracks(r3)
+  pf = as.data.table(res$profiles)[clone == k]
+  if (!"base" %in% names(pf)) pf[, base := 2]
+  pb = pf[, .(pbase = as.numeric(base[1])), by = chrom]
+  f3 = c3$fit[clone == k]
+  expect_equal(f3$base, pb$pbase[match(f3$chrom, pb$chrom)] * 3 / 2)
+  expect_identical(unique(f3$baseline), 3)
+  ck = cl$c[cl$clone == k]
+  expect_equal(f3$log2_exp, ck * log2(pmax(f3$cn, 0.2) / f3$base))
+  expect_equal(c3$fit[clone != k], ct$fit[clone != k])                   # the other clones unchanged
+  expect_match(plot_clone_tracks(c3, k, raster = FALSE)[[1]]$labels$title, "baseline 3", fixed = TRUE)
+  p3 = plot_clone_tracks(c3, k, raster = FALSE)[[1]]
+  y3 = ggplot2::layer_data(p3, pc_layer_of(p3, "GeomPoint"))$y
+  d3 = c3$depth[clone == k]
+  top = attr(c3, "cn_max") + 0.6
+  expect_equal(sort(y3), sort(pmin(pb$pbase[match(d3$chrom, pb$chrom)] * 3 / 2 * 2^(d3$log2 / ck), top)))
   f = tempfile(fileext = ".pdf")
   plot_clones_pdf(ct, f, raster = FALSE)
   expect_gt(file.size(f), 0)

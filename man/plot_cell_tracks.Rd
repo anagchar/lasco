@@ -21,7 +21,8 @@ plot_cell_tracks(
 
 \item{cell}{cell barcode}
 
-\item{ylim_log2}{limits of the log2 track of the classic style (points outside are squished onto the border)}
+\item{ylim_log2}{limits of the log2 track of the classic style (points outside are squished onto the border); the cn
+style does not use it and says so with a message when it is given}
 
 \item{min_hap}{minimal number of molecule votes of a BAF point}
 

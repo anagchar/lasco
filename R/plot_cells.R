@@ -567,7 +567,8 @@ raster_ok = function() {
 #' Cairo, the points are drawn unrasterised, with one message per session).
 #' @param tracks [cell_tracks()] output
 #' @param cell cell barcode
-#' @param ylim_log2 limits of the log2 track of the classic style (points outside are squished onto the border)
+#' @param ylim_log2 limits of the log2 track of the classic style (points outside are squished onto the border); the cn
+#'   style does not use it and says so with a message when it is given
 #' @param min_hap minimal number of molecule votes of a BAF point
 #' @param raster rasterise the points (ggrastr)
 #' @param base_size base font size
@@ -581,6 +582,7 @@ plot_cell_tracks = function(tracks, cell, ylim_log2 = c(-2, 2), min_hap = 3, ras
                             style = c("cn", "classic"), bin = "auto", cn_max = NULL) {
   style = match.arg(style)
   need_plot_pkgs()
+  if (style == "cn" && !missing(ylim_log2)) message(YLIM_CN_MSG)
   if (length(cell) != 1) stop("plot_cell_tracks: `cell` must be one cell barcode")
   if (!cell %in% tracks$meta$cell) stop("plot_cell_tracks: cell not in the tracks: ", cell)
   if (style == "classic") return(plot_cell_tracks_classic(classic_tracks(tracks), cell, ylim_log2, min_hap, raster, base_size))
@@ -588,6 +590,8 @@ plot_cell_tracks = function(tracks, cell, ylim_log2 = c(-2, 2), min_hap = 3, ras
   u = cell_unit(tracks, cell, bin = bin, min_hap = min_hap)
   plot_track_unit(u, tracks$genome, track_cn_max(tracks, cn_max, "plot_cell_tracks"), raster, base_size)
 }
+
+YLIM_CN_MSG = "ylim_log2 applies to style = \"classic\" only; the cn style's axis is set by cn_max"
 
 # the rows of the classic figure: 1 Mb and `agg` depth windows, `agg` BAF windows (tracks of earlier versions have no
 # other sizes: their `agg` is the depth size that is not 1 Mb)
@@ -1002,7 +1006,13 @@ plot_cells_pdf = function(tracks, file, cells = tracks$meta$cell, per_page = 4, 
   if (length(miss)) stop(sprintf("plot_cells_pdf: %d cells are not in the tracks (e.g. %s)", length(miss), miss[1]))
   if (length(per_page) != 1 || !is.finite(per_page) || per_page < 1) stop("plot_cells_pdf: `per_page` must be a number >= 1")
   per_page = as.integer(per_page)
-  style = match.arg(list(...)$style %||% "cn", c("cn", "classic"))
+  dots = list(...)
+  style = match.arg(dots$style %||% "cn", c("cn", "classic"))
+  # ylim_log2 does not apply to the cn style: said once here, not for every cell
+  if (style == "cn" && "ylim_log2" %in% names(dots)) {
+    message(YLIM_CN_MSG)
+    dots$ylim_log2 = NULL
+  }
   lg = if (style == "cn") track_legend(haploid = any(tracks$fit$ploidy == 1L), faded = identical(attr(tracks, "mode"), "tumour"))
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
   prev = grDevices::dev.cur()
@@ -1010,7 +1020,7 @@ plot_cells_pdf = function(tracks, file, cells = tracks$meta$cell, per_page = 4, 
   on.exit(close_device(dev, prev), add = TRUE)
   pages = split(cells, ceiling(seq_along(cells) / per_page))
   for (pg in pages) {
-    ps = lapply(pg, function(c_) plot_cell_tracks(tracks, c_, ...))
+    ps = lapply(pg, function(c_) do.call(plot_cell_tracks, c(list(tracks, c_), dots)))
     page = if (is.null(lg)) {
       if (length(ps) < per_page) ps = c(ps, rep(list(patchwork::plot_spacer()), per_page - length(ps)))
       patchwork::wrap_plots(ps, ncol = 1)
