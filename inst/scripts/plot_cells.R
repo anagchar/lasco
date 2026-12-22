@@ -2,7 +2,8 @@
 # plot_cells.R
 # What: command-line front end of the single-cell track plots: lasco::cell_tracks() on a caller run and its
 #       features, then plot_cells_pdf() for every cell (one PDF per clone in tumour mode, per stratum in normal mode,
-#       in chunks of --chunk cells).
+#       in chunks of --chunk cells), in the copy-number style (--style cn, the default: depth on the copy-number scale,
+#       one window size per cell, --bin) or the classic figure of lasco 0.2.2 (--style classic).
 # Why: one command per caller run, to look at the data behind each cell's calls.
 # Usage: Rscript plot_cells.R --run <caller output dir> [--features <rds>] [--out <dir>] [options]
 #        Without --features a run made on a features .rds reads it again (the `features:` line of the run's NOTES.md)
@@ -11,18 +12,21 @@
 #        extraction directory (--dir, default the `dir:` line of NOTES.md), cells, sex and centromere table (NOTES.md)
 #        and params.yaml.
 #        Tumour mode: also the copy-number heatmaps of the run's clones and cells (lasco::plot_cn_heatmap(), all cells
-#        of the run whatever --cells), with --heatmap as their minor-allele layer; --heatmap off leaves them out.
+#        of the run whatever --cells), with --heatmap as their minor-allele layer; --heatmap off leaves them out; and
+#        the tracks of every clone pseudobulk (lasco::clone_tracks(), plot_clones_pdf()), unless --clone-profiles off.
 #        RLIB (env) puts a package library first on the library path.
 #        The script's path: system.file("scripts", "plot_cells.R", package = "lasco").
 # Inputs: the caller run (result.rds, NOTES.md, params.yaml); a features .rds or the extraction directory.
 # Outputs: <out>/<group>[_<k>].pdf, <out>/cells.tsv (cell -> file, page), optionally <out>/tracks.rds; in tumour mode
-#          <out>/cn_heatmap_clones.pdf and <out>/cn_heatmap_cells.pdf (unless --heatmap off).
+#          <out>/cn_heatmap_clones.pdf and <out>/cn_heatmap_cells.pdf (unless --heatmap off) and <out>/clone_profiles.pdf
+#          (unless --clone-profiles off).
 
 defaults = list(run = "", tracks = "", features = "", dir = "", sex = "", centromeres = "", out = "", cells = "", per_page = 4,
-                chunk = 500, agg = 5e6, orient = "auto", cores = 8, save_tracks = FALSE, min_hap = 3, heatmap = "auto")
+                chunk = 500, agg = 5e6, orient = "auto", cores = 8, save_tracks = FALSE, min_hap = 3, heatmap = "auto",
+                style = "cn", bin = "auto", clone_profiles = "on")
 usage = paste(
   "Single-cell depth / BAF track plots (lasco::cell_tracks, plot_cells_pdf) of one caller run.",
-  "Needs the R packages ggplot2 and patchwork (ggrastr, when installed, rasterises the 1 Mb points).",
+  "Needs the R packages ggplot2 and patchwork (ggrastr, when installed, rasterises the points).",
   "",
   "  --run <dir>          caller output directory (result.rds)",
   "  --tracks <rds>       tracks.rds of an earlier run of this script (--save-tracks): re-plot without features",
@@ -39,7 +43,11 @@ usage = paste(
   "  --cells <file|list>  cells to plot, a file (one per line) or a ';' list (default all cells of the run)",
   "  --per-page <n>       cells per page",
   "  --chunk <n>          cells per PDF",
-  "  --agg <bp>           aggregated window size (depth points, BAF)",
+  "  --agg <bp>           aggregated window size (classic depth points; the smallest BAF window)",
+  "  --style <x>          cn | classic: depth on the copy-number scale, one window size per cell, minor-allele strip",
+  "                       and one legend per page (cn), or the figure of lasco 0.2.2 (classic)",
+  "  --bin <x>            auto | <bp>: window size of the depth points of the cn style (auto: 1 Mb from 100,000",
+  "                       fragments, 5 Mb from 20,000, else 10 Mb; a number must be 1e6, --agg or 1e7)",
   "  --orient <x>         auto | clone | pseudobulk | none (BAF phase-block orientation)",
   "  --min-hap <n>        minimal molecule votes of a BAF point",
   "  --cores <n>          data.table threads",
@@ -47,6 +55,8 @@ usage = paste(
   "  --heatmap <x>        auto | strip | panel | none | off: tumour mode also writes cn_heatmap_clones.pdf and",
   "                       cn_heatmap_cells.pdf (lasco::plot_cn_heatmap() of all cells of the run) with this minor-allele",
   "                       layer (`loh`); off: no heatmaps. Normal mode writes none",
+  "  --clone-profiles <x> on | off: tumour mode also writes clone_profiles.pdf, the tracks of every clone pseudobulk",
+  "                       (lasco::clone_tracks(), plot_clones_pdf(); from the run alone); off: not",
   "  --version            print the package version and exit",
   "Options take their value as --key value or --key=value; a misspelt, repeated or incomplete option stops.",
   sep = "\n")
@@ -69,6 +79,10 @@ if (!is.character(a$run) || !nzchar(a$run)) fail("--run is required")
 if (!a$orient %in% c("auto", "clone", "pseudobulk", "none")) fail("--orient must be auto, clone, pseudobulk or none")
 if (!is.character(a$heatmap) || !a$heatmap %in% c("auto", "strip", "panel", "none", "off"))
   fail("--heatmap must be auto, strip, panel, none or off")
+if (!is.character(a$style) || !a$style %in% c("cn", "classic")) fail("--style must be cn or classic")
+if (!is.character(a$clone_profiles) || !a$clone_profiles %in% c("on", "off")) fail("--clone-profiles must be on or off")
+bin = if (is.character(a$bin) && identical(a$bin, "auto")) "auto" else suppressWarnings(as.numeric(a$bin))
+if (!identical(bin, "auto") && !(length(bin) == 1 && is.finite(bin) && bin > 0)) fail("--bin must be auto or a window size (bp)")
 for (k in c("per_page", "chunk", "agg", "cores", "min_hap")) {
   v = a[[k]]
   ok = is.numeric(v) && length(v) == 1 && is.finite(v) && (if (k == "min_hap") v >= 0 else v > 0)
@@ -113,6 +127,21 @@ if (res$mode == "tumour" && a$heatmap != "off") {
       unlink(file.path(out, h[[2]]))
       cli_log(sprintf("%s not written: %s", h[[2]], conditionMessage(r)))
     }
+  }
+}
+
+# tumour mode: the tracks of every clone pseudobulk, from the result alone (before the feature step, as the heatmaps);
+# a failure is logged and does not stop the cell plots
+if (res$mode == "tumour" && a$clone_profiles == "on") {
+  r = tryCatch({
+    t0 = Sys.time()
+    ctr = clone_tracks(res)
+    plot_clones_pdf(ctr, file.path(out, "clone_profiles.pdf"))
+    cli_log(sprintf("clone_profiles.pdf: %d clones, %.1f min", nrow(ctr$meta), as.numeric(difftime(Sys.time(), t0, units = "mins"))))
+  }, error = function(e) e)
+  if (inherits(r, "error")) {
+    unlink(file.path(out, "clone_profiles.pdf"))
+    cli_log(sprintf("clone_profiles.pdf not written: %s", conditionMessage(r)))
   }
 }
 
@@ -199,6 +228,9 @@ tr$meta = tr$meta[cell %in% cells]
 cli_log(sprintf("tracks: %d depth, %d BAF, %d segment rows; orientation %s", nrow(tr$depth), nrow(tr$baf), nrow(tr$fit),
                 attr(tr, "orient")))
 if (isTRUE(a$save_tracks) && !nzchar(a$tracks)) saveRDS(tr, file.path(out, "tracks.rds"))
+if (a$style == "cn" && !identical(bin, "auto") && !any(abs(unique(tr$depth$size) - bin) < 1e-6))
+  fail(sprintf("--bin %s is not a window size of the tracks (%s)", format(bin, scientific = FALSE),
+               paste(format(sort(unique(tr$depth$size)), scientific = FALSE), collapse = ", ")))
 
 # groups: clone (tumour) or stratum (normal); cells by decreasing fragment count
 m = copy(tr$meta)
@@ -213,7 +245,7 @@ m[, page := (seq_len(.N) - 1L) %/% a$per_page + 1L, by = file]
 for (f in unique(m$file)) {
   t0 = Sys.time()
   cc = m[file == f, cell]
-  plot_cells_pdf(tr, file.path(out, f), cells = cc, per_page = a$per_page, min_hap = a$min_hap)
+  plot_cells_pdf(tr, file.path(out, f), cells = cc, per_page = a$per_page, min_hap = a$min_hap, style = a$style, bin = bin)
   cli_log(sprintf("%s: %d cells, %.1f MB, %.1f min", f, length(cc), file.size(file.path(out, f)) / 2^20,
                   as.numeric(difftime(Sys.time(), t0, units = "mins"))))
 }

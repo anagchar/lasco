@@ -25,7 +25,7 @@ plot_cells_pdf(
 
 \item{width, height}{page size (inches)}
 
-\item{...}{passed to \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}}
+\item{...}{passed to \code{\link[=plot_cell_tracks]{plot_cell_tracks()}} (e.g. \code{style}, \code{bin}, \code{min_hap})}
 }
 \value{
 \code{file}, invisibly
@@ -35,4 +35,7 @@ plot_cells_pdf(
 \code{grDevices::pdf()} when R has no cairo or \code{cairo_pdf()} opens no device (a warning or an error counts as that). The
 cells are checked before the file is opened; only \code{file} (and its directory) is written. Only the device opened
 here is closed, also when plotting fails, and the device that was current before is made current again.
+In the copy-number style (\code{style = "cn"}, the default of \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}) every page ends with one legend
+for its cells: the total copy-number colours and the minor-allele strip (and, in tumour mode, what the lighter
+colours mean); the classic style draws its pages as lasco 0.2.2 did.
 }

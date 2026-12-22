@@ -10,7 +10,10 @@ plot_cell_tracks(
   ylim_log2 = c(-2, 2),
   min_hap = 3,
   raster = TRUE,
-  base_size = 11
+  base_size = 11,
+  style = c("cn", "classic"),
+  bin = "auto",
+  cn_max = NULL
 )
 }
 \arguments{
@@ -18,29 +21,55 @@ plot_cell_tracks(
 
 \item{cell}{cell barcode}
 
-\item{ylim_log2}{limits of the log2 track (points outside are squished onto the border)}
+\item{ylim_log2}{limits of the log2 track of the classic style (points outside are squished onto the border)}
 
 \item{min_hap}{minimal number of molecule votes of a BAF point}
 
-\item{raster}{rasterise the 1 Mb points (ggrastr)}
+\item{raster}{rasterise the points (ggrastr)}
 
 \item{base_size}{base font size}
+
+\item{style}{"cn" (depth on the copy-number scale) or "classic" (the figure of lasco 0.2.2)}
+
+\item{bin}{window size of the depth points (bp; one of the tracks' sizes), or "auto" (by the cell's fragment count)}
+
+\item{cn_max}{upper end of the copy-number axis (NULL: the tracks' \code{cn_max} attribute, else the highest copy number
+of their segments, between 4 and 8)}
 }
 \value{
 a patchwork object
 }
 \description{
-Three stacked tracks on a concatenated genome axis:
+\code{style = "cn"} (the default): three stacked panels on a concatenated genome axis, the same figure as
+\code{\link[=plot_clone_tracks]{plot_clone_tracks()}} draws for a clone pseudobulk.
 \itemize{
-\item depth log2 ratio (grey: 1 Mb windows; black: \code{agg} windows) with the expected log2 of the fitted segments;
-\item oriented B-allele fraction (\code{agg} windows, point size by the number of molecule votes) with the expected major /
-minor fractions (none on haploid chromosomes);
-\item a ribbon of the fitted nA:nB states (labelled when longer than 20 Mb), with segments confirmed in the cell
-outlined.
+\item Depth on the copy-number scale: each window's log2 ratio converted to copies, \code{base * 2^(log2 / c)} with \code{base}
+the copy-number baseline of the fitted segment under the window and \code{c} the clone's depth contrast (1 in normal
+mode), with light lines at every whole copy number. The axis reaches \code{cn_max} copies (points above are drawn on
+its top edge). One window size per figure (\code{bin}, named in the title): with \code{bin = "auto"} 1 Mb for a cell with at
+least 100,000 fragments, 5 Mb from 20,000, else 10 Mb (5 Mb when the fragment count is unknown; the nearest
+size the tracks have when they lack it). Points are larger the fewer windows there are. The fitted copy number
+is a thin dark line; segments off the baseline or with LOH longer than 8 Mb carry their nA:nB state above it.
+\item Oriented B-allele fraction in windows of the same size, but not below the tracks' \code{agg} windows (BAF of single
+cells is too sparse at 1 Mb), with thin dark lines at the expected major and minor fractions (none on haploid
+chromosomes) and a guide at 0.5.
+\item A strip of the copies of the minor allele (black none, i.e. LOH; grey one; green two or more; nothing on haploid
+chromosomes), with the chromosome labels under it.
 }
 }
 \details{
-Segments are coloured by state label; inherited segments are dashed, confirmed and clone (neutral) segments solid.
-Needs ggplot2 and patchwork (ggrastr, when installed, rasterises the 1 Mb points; when it cannot rasterise here,
-e.g. without a working Cairo, the points are drawn unrasterised, with one message per session).
+Points are coloured by the total copy number of their segment relative to the chromosome's baseline (2 copies, 1
+on haploid chromosomes), with the colours of \code{\link[=plot_cn_heatmap]{plot_cn_heatmap()}} (a mid grey at the baseline). Segments not
+confirmed in the cell (inherited from the clone, or a clone segment without a reportable call) are drawn lighter,
+as the heatmap draws inherited calls. The panels carry no legend: \code{\link[=plot_cells_pdf]{plot_cells_pdf()}} adds one per page.
+
+\code{style = "classic"} draws the figure of lasco 0.2.2 and earlier: the depth log2 ratio (grey: 1 Mb windows; black:
+\code{agg} windows) with the expected log2 of the fitted segments; the oriented B-allele fraction (\code{agg} windows, point
+size by the number of molecule votes) with the expected major / minor fractions; a ribbon of the fitted nA:nB states
+(labelled when longer than 20 Mb), with segments confirmed in the cell outlined. Segments are coloured by state
+label; inherited segments are dashed. \code{bin} and \code{cn_max} do not apply to it, \code{ylim_log2} only to it.
+
+Tracks of earlier versions (1 Mb and \code{agg} windows only, no \code{contrast}) plot in both styles. Needs ggplot2 and
+patchwork (ggrastr, when installed, rasterises the points; when it cannot rasterise here, e.g. without a working
+Cairo, the points are drawn unrasterised, with one message per session).
 }
