@@ -120,7 +120,8 @@ def default_chroms(out, bam: str | None = None) -> tuple[list[str], str]:
         try:
             if fp is not None and file_fingerprint(path) != fp:
                 raise ValueError("not the file the partials were extracted from")
-            with pysam.AlignmentFile(path, "rb", check_sq=False) as bf:
+            from .bam import open_alignments
+            with open_alignments(path, check_sq=False) as bf:
                 refs = set(bf.references)
             chroms = [c for c in MAIN_CHROMS if c in refs]
             return chroms, f"the main chromosomes of the BAM {path}"

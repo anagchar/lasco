@@ -54,20 +54,22 @@ def read_rna2atac(barcode_map: str | None) -> dict:
 
 
 def scan_cdna(bam_path: str, chrom: str, cells: list[str], acc, rna2atac: dict, umi_tag: str, cb_tag: str = "CB",
-              min_mapq: int = 30, index_filename: str | None = None) -> tuple[dict, dict]:
+              min_mapq: int = 30, index_filename: str | None = None,
+              reference: str | None = None) -> tuple[dict, dict]:
     """One pass over `chrom` of the cDNA BAM. Returns (observations, counters): observations are aligned arrays
     `cell` (index into `cells`), `umi` (UMI id, interned per chromosome), `snp` (index into the SNP set), `allele`
     (0 ref, 1 alt; other bases are not kept). Counters: n_reads (records fetched), n_skipped_flag, n_mapq_fail,
     n_no_cb, n_no_umi (no or empty UMI tag), n_unmapped_barcode (barcode not a listed cell after translation),
     n_mapped_direct / n_mapped_via_map (listed cells reached without / with the map), n_no_seq, n_no_cigar,
-    n_reads_with_snp (reads of listed cells with at least one SNP observation)."""
-    import pysam
+    n_reads_with_snp (reads of listed cells with at least one SNP observation). `reference`: the FASTA of a CRAM
+    input."""
+    from .bam import open_alignments
     cidx = {c: i for i, c in enumerate(cells)}
     umis = {}
     o_cell, o_umi, o_snp, o_al = array("i"), array("q"), array("i"), array("b")
     c = dict(n_reads=0, n_skipped_flag=0, n_mapq_fail=0, n_no_cb=0, n_no_umi=0, n_unmapped_barcode=0,
              n_mapped_direct=0, n_mapped_via_map=0, n_no_seq=0, n_no_cigar=0, n_reads_with_snp=0)
-    with pysam.AlignmentFile(str(bam_path), "rb", index_filename=index_filename) as bf:
+    with open_alignments(bam_path, index_filename=index_filename, reference=reference) as bf:
         if chrom not in bf.references:
             raise SystemExit(f"{chrom} is not a reference of the cDNA BAM {bam_path}")
         for r in bf.fetch(chrom):

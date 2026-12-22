@@ -71,8 +71,9 @@ Commands:
 | option | default | meaning |
 |---|---|---|
 | `--config`, `--sample` | - | sample yaml and its sample key (layout: `inst/extdata/sample_template.yaml` of the R package); options given on the command line win |
-| `--bam` | - | DNA BAM (coordinate sorted, indexed, cell barcode in `CB`) |
-| `--index` | next to the BAM | `.bai` / `.csi` to use instead (e.g. one written by `index-check --reindex`) |
+| `--bam` | - | DNA BAM or CRAM (coordinate sorted, indexed, cell barcode in `CB`) |
+| `--index` | next to the BAM | `.bai` / `.csi` (`.crai` for a CRAM) to use instead (e.g. one written by `index-check --reindex`) |
+| `--reference` | `--fasta` | FASTA a CRAM was written against (needed to decode it, also with `--no-gc`; unless htslib finds it via `REF_PATH` / `REF_CACHE`); ignored for a BAM |
 | `--allow-stale-index` | off | use an index that is older than the BAM (by modification time) with a warning instead of stopping: for an index known to match its BAM, e.g. files copied with new modification times |
 | `--barcodes` | - | cell whitelist, one barcode per line (or the first column of a tab-separated table) |
 | `--barcode-map` | - | TSV `atac_barcode`, `rna_barcode`: translate a whitelist in RNA-barcode space |
@@ -199,8 +200,9 @@ The vote rule is in [Phasing](https://ljwharbers.github.io/lasco/articles/lasco-
 
 | option | default | meaning |
 |---|---|---|
-| `--bam` | - | cDNA BAM (coordinate sorted, indexed; `CB` and a UMI tag) |
+| `--bam` | - | cDNA BAM or CRAM (coordinate sorted, indexed; `CB` and a UMI tag) |
 | `--index`, `--allow-stale-index` | | as `extract` |
+| `--reference` | - | FASTA a CRAM was written against (required for a CRAM unless `REF_PATH` / `REF_CACHE` is set) |
 | `--snps`, `--phased`, `--vcf-sample` | - | as `extract`; use the VCF of the DNA extraction |
 | `--barcodes`, `--barcode-map` | - | cell whitelist; GEX -> ATAC barcode map (see above) |
 | `--umi-tag` | required | UMI tag (`UB`, `UR`, ...) |
@@ -268,9 +270,9 @@ The vote rule is in [Phasing](https://ljwharbers.github.io/lasco/articles/lasco-
 
 | option | default | meaning |
 |---|---|---|
-| `--bam` | required | the BAM |
-| `--index` | next to the BAM | existing `.bai` / `.csi` to check |
-| `--reindex` | - | write a fresh `.bai` to this path when the index is missing or stale |
+| `--bam` | required | the BAM or CRAM |
+| `--index` | next to the BAM | existing `.bai` / `.csi` (`.crai` for a CRAM) to check |
+| `--reindex` | - | write a fresh `.bai` (`.crai` for a CRAM) to this path when the index is missing or stale |
 | `--force` | off | with `--reindex`: rebuild even when the index is fresh |
 | `--threads` | 8 | threads of the index build |
 

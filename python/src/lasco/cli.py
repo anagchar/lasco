@@ -79,7 +79,7 @@ def _index_error(info: dict, bam: str) -> str | None:
     fix = (f"write a fresh one to a separate path with `lasco index-check --bam {bam} --reindex <path>` (then "
            f"pass it as --index to extract / run)")
     if not info["exists"]:
-        return f"no index {info['bai']} (.bai or .csi) for {bam}; {fix}"
+        return f"no index {info['bai']} (.bai or .csi; .crai for a CRAM) for {bam}; {fix}"
     if info.get("stale"):
         return (f"the index {info['bai']} is older than the BAM {bam} (stale: it can point to the wrong offsets and "
                 f"silently drop records); {fix}")
@@ -160,6 +160,8 @@ def resolve_inputs(a):
         v = getattr(a, k, None)
         if v:
             ref[k] = v
+    # FASTA to decode a CRAM: --reference, else the GC FASTA (kept for decoding under --no-gc)
+    d["reference"] = getattr(a, "reference", None) or ref.get("fasta")
     if getattr(a, "no_gc", False):
         ref["fasta"] = None
     if getattr(a, "no_trf", False):
@@ -177,17 +179,19 @@ def resolve_inputs(a):
         raise SystemExit("need --bam and --out (or --config with --sample)")
     if d["barcodes"] is None:
         raise SystemExit("need --barcodes (whitelist) or a sample with `barcodes` in the yaml")
-    for k in ("bam", "barcodes", "snps", "peaks", "barcode_map"):
+    for k in ("bam", "barcodes", "snps", "peaks", "barcode_map", "reference"):
         if d[k] and not Path(d[k]).exists():
             raise SystemExit(f"--{k.replace('_', '-')} not found: {d[k]}")
+    from .bam import check_cram_reference
+    check_cram_reference(d["bam"], d["reference"])
     if d["peaks"] and not Path(d["peaks"]).is_file():
         raise SystemExit(f"--peaks must be a BED file, not a directory: {d['peaks']}")
     return d
 
 
 def _bam_references(bam, index):
-    import pysam
-    with pysam.AlignmentFile(bam, "rb", index_filename=index) as bf:
+    from .bam import open_alignments
+    with open_alignments(bam, index_filename=index) as bf:
         return dict(zip(bf.references, bf.lengths))
 
 
@@ -301,7 +305,7 @@ def cmd_extract(a):
 
     # BAM pass
     fr, ctr = scan_chrom(d["bam"], chrom, cells, min_mapq=a.min_mapq, index_filename=a.index,
-                         region=reg[1] if reg else None, alleles=acc)
+                         region=reg[1] if reg else None, alleles=acc, reference=d["reference"])
     _log(f"scan: {int(ctr.per_cell[:, 0].sum())} records of listed cells, {len(fr)} passing fragments, "
          f"{int(ctr.per_cell[:, LOOP_COUNTERS.index('n_qcfail')].sum())} QC-fail (0x200) skipped, "
          f"'-' records {ctr.dash['n_records']} (pass {ctr.dash['n_pass']}), unlisted {ctr.unlisted['n_records']}, "
@@ -335,7 +339,8 @@ def cmd_extract(a):
               "barcode_space": space, "barcode_map": d["barcode_map"], "chrom": chrom,
               "region": a.region, "binsize": a.binsize, "assign": a.assign, "min_mapq": a.min_mapq, "min_bq": a.min_bq,
               "snps": d["snps"], "phased": d["phased"], "vote_ps": a.vote_ps, "peaks": d["peaks"],
-              "layers": _layers_written(layers_on), "ref": ref, "command": " ".join(sys.argv)}
+              "layers": _layers_written(layers_on), "ref": ref, "reference": d["reference"],
+              "command": " ".join(sys.argv)}
 
     tiling = Tiling.regular_grid(chrom, length, a.binsize)
     with open(pdir / "cells.txt", "w") as fh:
@@ -545,10 +550,12 @@ def cmd_alleles_cdna(a):
     _check_binsize(a.binsize)
     if not a.umi_tag:
         raise SystemExit("--umi-tag must name the UMI tag of the cDNA BAM (e.g. UB for corrected, UR for raw UMIs)")
-    for k in ("bam", "snps", "barcodes", "barcode_map"):
+    for k in ("bam", "snps", "barcodes", "barcode_map", "reference"):
         v = getattr(a, k)
         if v and not Path(v).exists():
             raise SystemExit(f"--{k.replace('_', '-')} not found: {v}")
+    from .bam import check_cram_reference
+    check_cram_reference(a.bam, a.reference)
     require_index(a.bam, a.index, allow_stale=a.allow_stale_index)
     cells, space = translate_barcodes(read_barcodes(a.barcodes), a.barcode_map, log=_log)
     if space != "atac":
@@ -574,7 +581,7 @@ def cmd_alleles_cdna(a):
     pdir.mkdir(parents=True, exist_ok=True)
     (pdir / "DONE").unlink(missing_ok=True)
     obs, ctr = scan_cdna(a.bam, a.chrom, cells, acc, rna2atac, umi_tag=a.umi_tag, cb_tag=a.cb_tag,
-                         min_mapq=a.min_mapq, index_filename=a.index)
+                         min_mapq=a.min_mapq, index_filename=a.index, reference=a.reference)
     n_tagged = ctr["n_reads"] - ctr["n_skipped_flag"] - ctr["n_mapq_fail"] - ctr["n_no_cb"]
     if n_tagged > 0 and ctr["n_no_umi"] == n_tagged:
         _log(f"alleles-cdna {a.chrom}: counters {json.dumps(ctr)}")
@@ -607,7 +614,7 @@ def cmd_alleles_cdna(a):
     with open(pdir / "cells.txt", "w") as fh:
         fh.write("\n".join(cells) + "\n")
     counts = dict(ctr, n_umi_snp_calls=int(len(cu)), n_umi_votes=int(votes.nA.sum() + votes.nB.sum()))
-    params = {"version": __version__, "bam": a.bam, "snps": a.snps, "phased": bool(a.phased), "vcf_sample": vcf_sample,
+    params = {"version": __version__, "bam": a.bam, "reference": a.reference, "snps": a.snps, "phased": bool(a.phased), "vcf_sample": vcf_sample,
               "barcodes": a.barcodes, "barcode_space": space, "barcode_map": a.barcode_map, "chrom": a.chrom,
               "cb_tag": a.cb_tag, "umi_tag": a.umi_tag, "binsize": a.binsize, "min_mapq": a.min_mapq,
               "min_bq": a.min_bq, "counts": counts, "seconds": round(time.time() - t0, 1), "command": " ".join(sys.argv)}
@@ -659,8 +666,10 @@ def build_parser():
 
     s = sub.add_parser("index-check", help="check the BAM index (and optionally rebuild it at a separate path, e.g. in the output "
                                            "directory); exits 1 when the index is missing or older than the BAM and was not rebuilt")
-    s.add_argument("--bam", required=True); s.add_argument("--index", help="existing .bai / .csi to check")
-    s.add_argument("--reindex", help="write a fresh .bai to this path when missing/stale (use with --index in extract / run)")
+    s.add_argument("--bam", required=True, help="BAM or CRAM"); s.add_argument("--index", help="existing .bai / .csi "
+                                                                                          "(.crai for a CRAM) to check")
+    s.add_argument("--reindex", help="write a fresh .bai (.crai for a CRAM) to this path when missing/stale (use with "
+                                     "--index in extract / run)")
     s.add_argument("--force", action="store_true"); s.add_argument("--threads", type=int, default=8)
     s.set_defaults(func=cmd_index_check)
 
@@ -724,8 +733,10 @@ def build_parser():
     s = sub.add_parser("alleles-cdna", help="cDNA allele layer, one chromosome: UMI-collapsed allele counts and per-UMI "
                                             "haplotype votes at the DNA's het SNPs from the cDNA genome BAM of the same "
                                             "nuclei (then `merge-cdna`; see lasco.cdna)")
-    s.add_argument("--bam", required=True, help="cDNA genome BAM (spliced alignments; cell barcode and UMI tags)")
-    s.add_argument("--index", help=".bai / .csi to use instead of the one next to the BAM")
+    s.add_argument("--bam", required=True, help="cDNA genome BAM or CRAM (spliced alignments; cell barcode and UMI tags)")
+    s.add_argument("--index", help=".bai / .csi (.crai for a CRAM) to use instead of the one next to the BAM")
+    s.add_argument("--reference", help="reference FASTA the CRAM was written against (needed for a CRAM unless htslib "
+                                       "finds it via REF_PATH / REF_CACHE; ignored for a BAM)")
     s.add_argument("--allow-stale-index", action="store_true", help="use an index older than the BAM with a warning")
     s.add_argument("--snps", required=True, help="the het SNP VCF of the DNA extraction (same selection, bgzip + tabix)")
     s.add_argument("--phased", action="store_true", help="read the phase (GT | and PS): needed for haplotype votes")
@@ -788,7 +799,10 @@ def add_extract_args(s):
     """Options shared by `extract` (one chromosome) and `run` (all chromosomes)."""
     s.add_argument("--config", help="sample yaml (layout: inst/extdata/sample_template.yaml of the lasco R package)")
     s.add_argument("--sample", help="sample key of the yaml")
-    s.add_argument("--bam"); s.add_argument("--index", help=".bai / .csi to use instead of the one next to the BAM")
+    s.add_argument("--bam", help="DNA BAM or CRAM (a CRAM needs its reference FASTA: --reference, else --fasta)")
+    s.add_argument("--index", help=".bai / .csi (.crai for a CRAM) to use instead of the one next to the BAM")
+    s.add_argument("--reference", help="reference FASTA the CRAM was written against (default: --fasta; ignored for a "
+                                       "BAM)")
     s.add_argument("--allow-stale-index", action="store_true",
                    help="use an index older than the BAM (by modification time) with a warning instead of failing: for "
                         "an index known to match its BAM, e.g. files copied with new modification times")
