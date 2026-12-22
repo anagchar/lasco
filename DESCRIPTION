@@ -50,5 +50,5 @@ RoxygenNote: 7.3.3
 Roxygen: list(markdown = TRUE)
 Config/testthat/edition: 3
 Config/testthat/parallel: true
-Config/testthat/start-first: call-scn, caller, clones, window-allelic
+Config/testthat/start-first: phase-span, clones-sims, call-scn-tumour, clones-tum2, call-scn-normal, call-scn-haploid, caller, window-allelic
 LazyData: false

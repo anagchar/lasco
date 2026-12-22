@@ -1,5 +1,5 @@
 # test-cli.R: the helpers of the command-line scripts (R/cli.R): the timestamped log, the TSV writer, the sample's
-# event regions and arm regions from annotated bins. The scripts themselves: test-call-scn.R, test-plot-cells.R,
+# event regions and arm regions from annotated bins. The scripts themselves: test-call-scn-*.R, test-plot-cells.R,
 # test-robust-cli-io.R.
 
 test_that("cli_log: one message, the HH:MM:SS time then the pasted arguments", {
