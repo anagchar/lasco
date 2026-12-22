@@ -3612,6 +3612,8 @@ R/plot_cells.R	neutral_baseline	loh-label
 R/plot_cells.R	neutral_baseline	nested-labels
 R/plot_cells.R	neutral_baseline	plot-cells
 R/plot_cells.R	neutral_baseline	window-gain
+R/plot_cells.R	old_contrast	plot-cells
+R/plot_cells.R	old_contrast	plot-heatmap
 R/plot_cells.R	open_device_checked	call-scn
 R/plot_cells.R	open_device_checked	plot-cells
 R/plot_cells.R	open_device_checked	plot-heatmap
