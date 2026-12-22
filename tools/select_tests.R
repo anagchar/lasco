@@ -18,15 +18,18 @@
 #   inst/config/**, inst/extdata/**     test files whose text contains the file name, and the test files of R functions
 #                                       that name it; none: ALL
 #   ALL: DESCRIPTION, NAMESPACE, R/lasco-package.R, anything else under R/, tests/testthat.R, other files under
-#        tests/testthat/ (helpers, setup, fixtures), tests/test-map.tsv, tools/select_tests.R, tools/build_test_map.R,
-#        tools/tests/** (the selector's own tests), .github/workflows/check.yaml, src/**
-#   anything else (documentation, python/, man/, vignettes/, README) selects nothing on its own.
+#        tests/testthat/ (helpers, setup, fixtures), tests/test-map.tsv, tools/select_tests.R, tools/shard_tests.R,
+#        tools/build_test_map.R, tools/tests/** (the selector's and the sharder's own tests),
+#        .github/workflows/check.yaml, src/**
+#   anything else (documentation, python/, man/, vignettes/, README, tests/test-times.tsv and
+#   tests/coverage-summary.tsv) selects nothing on its own: tests/test-times.tsv only changes how tools/shard_tests.R
+#   packs the selected files into shards.
 # A selection also runs the test files that the map does not know (added after the map was built).
 
 MAP_FILE = "tests/test-map.tsv"
 TEST_DIR = "tests/testthat"
 ALL_FILES = c("DESCRIPTION", "NAMESPACE", "R/lasco-package.R", "tests/testthat.R", MAP_FILE, "tools/select_tests.R",
-              "tools/build_test_map.R", ".github/workflows/check.yaml")
+              "tools/shard_tests.R", "tools/build_test_map.R", ".github/workflows/check.yaml")
 
 # ---- git and parsing -----------------------------------------------------------------------------------------------------
 

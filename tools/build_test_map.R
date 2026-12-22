@@ -4,12 +4,16 @@
 #   Rscript tools/build_test_map.R --list                      the test file names (testthat filter names), one per line
 #   Rscript tools/build_test_map.R --files a,b --out-dir DIR   coverage of test files a and b into DIR
 #   Rscript tools/build_test_map.R --shard K/N --out-dir DIR   the same for every N-th test file, starting at the K-th
-#   Rscript tools/build_test_map.R --merge DIR                 combine the shard outputs in DIR into the two tables
+#   Rscript tools/build_test_map.R --merge DIR                 combine the shard outputs in DIR into the three tables
 # Outputs of --merge (sorted, so a rebuild on the same code gives the same files):
 #   tests/test-map.tsv           r_file, function, test_file: the test file runs at least one line of the function. A
 #                                function that no test file runs has one row with an empty test_file (so the selector
 #                                can tell "not tested" from "added after the map was built").
 #   tests/coverage-summary.tsv   r_file, lines, covered, percent: line coverage of the whole suite, plus a TOTAL row.
+#   tests/test-times.tsv         test_file, seconds: run time of each test file under covr (the `seconds` of the
+#                                *.status.tsv shard files, rounded to 0.1; a file keeps its old time unless the new
+#                                one is more than 25 % off); tools/shard_tests.R packs the `r-tests`
+#                                shards with it (covr makes the files slower, but alike, so the balance holds).
 # Each test file runs on its own instrumented install (covr::package_coverage), so the simulations the helpers cache
 # count towards every test file that uses them. Functions are top-level: a function defined inside another one counts
 # as its enclosing function. The tests run with NOT_CRAN=true and LASCO_TEST_CLI=true, one process per file (no
@@ -103,9 +107,25 @@ merge_dir = function(dir) {
   summ$percent = sprintf("%.1f", 100 * summ$covered / summ$lines)
   write.table(summ, "tests/coverage-summary.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
 
+  # run time of each test file (read by tools/shard_tests.R)
+  # a file keeps its old time unless the new one differs by more than 25 % (run time noise alone would otherwise change
+  # the table, and open the weekly pull request, every week)
+  new_s = round(as.numeric(st$seconds), 1)
+  times_file = "tests/test-times.tsv"
+  if (file.exists(times_file)) {
+    old = read.delim(times_file, colClasses = c("character", "numeric"))
+    old_s = old$seconds[match(st$test_file, old$test_file)]
+    keep = !is.na(old_s) & abs(new_s - old_s) <= 0.25 * pmax(old_s, 1)
+    new_s[keep] = old_s[keep]
+  }
+  times = data.frame(test_file = st$test_file, seconds = sprintf("%.1f", new_s))
+  times = times[order(times$test_file, method = "radix"), ]
+  write.table(times, "tests/test-times.tsv", sep = "\t", quote = FALSE, row.names = FALSE)
+
   message(sprintf("tests/test-map.tsv: %d rows, %d functions (%d run by no test file), %d test files",
                   nrow(map), nrow(fns), nrow(untested), length(all_tests)))
   message(sprintf("tests/coverage-summary.tsv: %s %% of %d lines", summ$percent[nrow(summ)], summ$lines[nrow(summ)]))
+  message(sprintf("tests/test-times.tsv: %d test files, %.1f min in all", nrow(times), sum(as.numeric(times$seconds)) / 60))
 }
 
 # ---- main ---------------------------------------------------------------------------------------------------------------

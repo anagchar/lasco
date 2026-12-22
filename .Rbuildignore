@@ -21,3 +21,4 @@
 ^\.Rproj\.user$
 ^tests/test-map\.tsv$
 ^tests/coverage-summary\.tsv$
+^tests/test-times\.tsv$
