@@ -775,6 +775,30 @@ test_that("the copy-number style: depth on the copy-number scale, colours by the
   expect_equal(c(sn[abs(y - 3) < 1e-9, x], sn[abs(y - 3) < 1e-9, xend]), ev_x)
   expect_identical(nrow(sn[abs(y - 2) < 1e-9 & x < ev_x[2] & xend > ev_x[1]]), 0L)   # no neutral line under the event
   expect_true(any(abs(sn$y - 2) < 1e-9 & abs(sn$x - ev_x[2]) < 1e-6))                 # the rest of chr21 at 2
+  # whole-chromosome events (no coordinates) at 1 Mb: many more windows under two segments (the event and the neutral
+  # row) than the fit has rows; every window keyed to the event, drawn at its copy number's scale
+  wc = c("chr1", "chr2", "chr8")
+  evw = data.table(cell = ca, chrom = wc, start = NA_real_, end = NA_real_, state = c("gain", "loss", "cnloh"),
+                   top_region = wc, score = 5, level = "cell", top_class = "chrom", n_regions = 1L)
+  wt = cell_tracks(feat, new_lasco("normal", cells = res$cells, regions = res$regions, events = evw), cells = ca,
+                   orient = "pseudobulk")
+  n_under = nrow(wt$depth[size == 1e6 & chrom %in% wc])
+  expect_gt(n_under, nrow(wt$fit))
+  pw = plot_cell_tracks(wt, ca, raster = FALSE, bin = 1e6)
+  for (i in 1:3) expect_s3_class(ggplot2::ggplot_build(pw[[i]]), "ggplot_built")
+  dw = wt$depth[size == 1e6]
+  kw = lasco:::seg_under(dw, wt$fit)
+  expect_identical(nrow(kw), nrow(dw))
+  expect_identical(wt$fit$label[kw$k_[dw$chrom == "chr1"]], rep("gain", sum(dw$chrom == "chr1")))
+  expect_identical(wt$fit$label[kw$k_[dw$chrom == "chr2"]], rep("loss", sum(dw$chrom == "chr2")))
+  # one fitted line on each of these chromosomes, at the event's copy number (the neutral row is not drawn under it)
+  sw = as.data.table(ggplot2::layer_data(pw[[1]], pc_layer_of(pw[[1]], "GeomSegment")))
+  for (k in seq_along(wc)) {
+    gk = wt$genome[chrom == wc[k]]
+    yk = sw[x < gk$offset + gk$len & xend > gk$offset, y]
+    expect_identical(length(yk), 1L, info = wc[k])
+    expect_equal(yk, c(3, 1, 2)[k], info = wc[k])
+  }
   # the colours are the heatmap's keys
   expect_identical(lasco:::hm_total_key(c(0, 1, 2, 3, 9), c(2L, 2L, 2L, 1L, 2L)), c("-2", "-1", "0", "2", "6"))
   expect_identical(lasco:::hm_minor_key(c(0, 1, 3, 0), c(2L, 2L, 2L, 1L)), c("0", "1", "2", "1"))

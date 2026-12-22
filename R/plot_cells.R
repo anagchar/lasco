@@ -718,14 +718,19 @@ track_cn_max = function(tracks, cn_max = NULL, where = "plot_cell_tracks") {
   cn_axis_max(tracks$fit$cn)
 }
 
-# the fitted segment under each window (`p`: chrom, start, end): the shortest segment that holds the window's middle,
-# else the nearest segment on its chromosome; `k_` the row of `f` (NA: no segment on the chromosome)
+# the fitted segment under each window (`p`: chrom, start, end): of the segments that hold the window's middle, a call
+# (label other than neutral) before a neutral row (normal mode: the cell's events on its whole-chromosome neutral row,
+# also when an event spans the whole chromosome), then the shortest; else the nearest segment on its chromosome; `k_` the row of `f` (NA: no
+# segment on the chromosome)
 seg_under = function(p, f) {
   p = copy(p)[, `:=`(id_ = .I, m_ = (start + end) / 2, k_ = NA_integer_)]
-  fs = f[, .(chrom, s0 = start, s1 = end, len_ = end - start, k_ = .I)]
+  is_call = if ("label" %in% names(f)) !(f$label %in% "neutral") else rep(FALSE, nrow(f))
+  fs = f[, .(chrom, s0 = start, s1 = end, len_ = end - start, call_ = is_call, k_ = .I)]
   if (!nrow(p) || !nrow(fs)) return(p)
-  hit = fs[p, on = .(chrom, s0 <= m_, s1 > m_), .(id_ = i.id_, k_ = x.k_, len_ = x.len_), nomatch = NULL]
-  hit = hit[order(id_, len_)][!duplicated(id_)]
+  # a window under an event and the neutral row matches both (data.table allows that for non-equi joins anyway)
+  hit = fs[p, on = .(chrom, s0 <= m_, s1 > m_), .(id_ = i.id_, k_ = x.k_, len_ = x.len_, call_ = x.call_), nomatch = NULL,
+           allow.cartesian = TRUE]
+  hit = hit[order(id_, -call_, len_)][!duplicated(id_)]
   p[hit, k_ := i.k_, on = "id_"]
   miss = p[is.na(k_)]
   if (nrow(miss)) {
@@ -736,7 +741,7 @@ seg_under = function(p, f) {
   }
   p
 }
-utils::globalVariables(c("id_", "m_", "k_", "s0", "s1", "len_", "d_", "i.id_", "x.k_", "x.len_", "x.s0", "x.s1", "i.m_",
+utils::globalVariables(c("id_", "m_", "k_", "s0", "s1", "len_", "d_", "call_", "x.call_", "i.id_", "x.k_", "x.len_", "x.s0", "x.s1", "i.m_",
                          "i.k_", "cnv", "col", "tkey", "mkey", "tcol", "mcol", "faded", "yl", "yt", "vj", "minor"))
 
 # the depth contrast of tracks of earlier versions (a fit without `contrast`), per clone from the expected log2 of its
@@ -780,12 +785,14 @@ track_unit = function(depth, baf, fit, g, mirror, title) {
   list(depth = to_genome(d, g), baf = to_genome(b, g), fit = f, lines = cut_overlaps(f), mirror = mirror, title = title)
 }
 
-# the fitted lines: a segment that overlaps shorter ones (normal mode: the cell's events on its whole-chromosome
-# neutral row) only where they do not cover it, so that one line is drawn at each position
+# the fitted lines: a segment that overlaps others drawn over it (a call over a neutral row, as in seg_under(), else a
+# shorter segment) only where they do not cover it, so that one line is drawn at each position
 cut_overlaps = function(f) {
   len = f$gx1 - f$gx0
+  cl = if ("label" %in% names(f)) !(f$label %in% "neutral") else rep(FALSE, nrow(f))
   parts = lapply(seq_len(nrow(f)), function(i) {
-    h = f[len < len[i] & gx0 < f$gx1[i] & gx1 > f$gx0[i], .(gx0, gx1)]
+    over = (cl > cl[i] | (cl == cl[i] & len < len[i])) & f$gx0 < f$gx1[i] & f$gx1 > f$gx0[i]
+    h = f[over, .(gx0, gx1)]
     if (!nrow(h)) return(f[i])
     pc = hm_minus(f[i, .(gx0, gx1)], h)
     if (!nrow(pc)) return(NULL)
