@@ -47,7 +47,8 @@ usage = paste(
   "  --style <x>          cn | classic: depth on the copy-number scale, one window size per cell, minor-allele strip",
   "                       and one legend per page (cn), or the figure of lasco 0.2.2 (classic)",
   "  --bin <x>            auto | <bp>: window size of the depth points of the cn style (auto: 1 Mb from 100,000",
-  "                       fragments, 5 Mb from 20,000, else 10 Mb; a number must be 1e6, --agg or 1e7)",
+  "                       fragments, 5 Mb from 20,000, else 10 Mb); a number must be a window size of the tracks:",
+  "                       1e6, 5e6, 1e7 or --agg (with --tracks: a size of those tracks)",
   "  --orient <x>         auto | clone | pseudobulk | none (BAF phase-block orientation)",
   "  --min-hap <n>        minimal molecule votes of a BAF point",
   "  --cores <n>          data.table threads",
@@ -91,6 +92,14 @@ for (k in c("per_page", "chunk", "agg", "cores", "min_hap")) {
 if (!is.logical(a$save_tracks) || is.na(a$save_tracks)) fail("--save-tracks takes no value (or TRUE / FALSE)")
 for (k in c("tracks", "features", "dir", "sex", "centromeres", "out", "cells"))
   if (!is.character(a[[k]])) fail(sprintf("--%s needs a value", k))
+# --bin without --tracks: the tracks will have 1 Mb, --agg and the default `bins` of cell_tracks(); with --tracks, the
+# sizes of those tracks are checked once they are read
+if (a$style == "cn" && !identical(bin, "auto") && !nzchar(a$tracks)) {
+  sizes = sort(unique(c(1e6, a$agg, eval(formals(lasco::cell_tracks)$bins))))
+  if (!any(abs(sizes - bin) < 1e-6))
+    fail(sprintf("--bin %s is not a window size of the tracks (%s)", format(bin, scientific = FALSE),
+                 paste(format(sizes, scientific = FALSE, trim = TRUE), collapse = ", ")))
+}
 if (nzchar(a$tracks) && !file.exists(a$tracks)) fail("--tracks file not found: ", a$tracks)
 if (nzchar(a$features) && !file.exists(a$features)) fail("--features file not found: ", a$features)
 if (nzchar(a$centromeres) && !file.exists(a$centromeres)) fail("--centromeres file not found: ", a$centromeres)
@@ -230,7 +239,7 @@ cli_log(sprintf("tracks: %d depth, %d BAF, %d segment rows; orientation %s", nro
 if (isTRUE(a$save_tracks) && !nzchar(a$tracks)) saveRDS(tr, file.path(out, "tracks.rds"))
 if (a$style == "cn" && !identical(bin, "auto") && !any(abs(unique(tr$depth$size) - bin) < 1e-6))
   fail(sprintf("--bin %s is not a window size of the tracks (%s)", format(bin, scientific = FALSE),
-               paste(format(sort(unique(tr$depth$size)), scientific = FALSE), collapse = ", ")))
+               paste(format(sort(unique(tr$depth$size)), scientific = FALSE, trim = TRUE), collapse = ", ")))
 
 # groups: clone (tumour) or stratum (normal); cells by decreasing fragment count
 m = copy(tr$meta)

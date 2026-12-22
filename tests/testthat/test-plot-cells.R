@@ -759,6 +759,13 @@ test_that("plot_cells_pdf puts one legend on each page of the copy-number style"
   expect_identical(lg$scales$get_scales("colour")$labels, lasco:::hm_total_labels(8))
   expect_identical(lg$scales$get_scales("fill")$labels, lasco:::hm_minor_labels())
   expect_s3_class(ggplot2::ggplot_build(lg), "ggplot_built")
+  # the last page holds one cell: the legend right under it, the free space below the legend (the cell keeps its height)
+  p2 = pages[[2]]
+  expect_s3_class(p2[[1]], "patchwork")
+  expect_identical(p2[[2]]$scales$get_scales("colour")$labels, lasco:::hm_total_labels(8))
+  expect_s3_class(p2[[3]], "spacer")
+  expect_equal(p2$patches$layout$heights, c(1, 0.06, 1))
+  expect_equal(pages[[1]]$patches$layout$heights, c(1, 1, 0.06))
   # the classic style: the pages of 0.2.2, without the legend
   pages = list()
   plot_cells_pdf(tr, f, per_page = 2, raster = FALSE, style = "classic")
@@ -819,6 +826,31 @@ test_that("clone_tracks and plot_clone_tracks draw a clone pseudobulk from a tum
   expect_error(clone_tracks(pc_result(feat)), "clone segments and clone profiles")
 })
 
+test_that("cells and clones without any BAF window plot in both styles", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("patchwork")
+  feat = pc_features()
+  res = pc_result(feat)
+  cb = res$assignments[clone == "CB", cell][1]
+  tr = cell_tracks(feat, res, cells = cb)
+  tr$baf = tr$baf[0]
+  for (st in c("cn", "classic")) {
+    p = plot_cell_tracks(tr, cb, raster = FALSE, style = st)
+    for (i in 1:3) expect_s3_class(ggplot2::ggplot_build(p[[i]]), "ggplot_built")
+  }
+  # the title names the BAF size the tracks would have had
+  expect_match(plot_cell_tracks(tr, cb, raster = FALSE, bin = 1e6)[[1]]$labels$title, "1 Mb bins (BAF 5 Mb)", fixed = TRUE)
+  expect_false(grepl("BAF", plot_cell_tracks(tr, cb, raster = FALSE, bin = 1e7)[[1]]$labels$title))
+  # tracks of earlier versions without BAF rows (no `size` column)
+  old = pc_old_tracks(cell_tracks(feat, res, cells = cb))
+  old$baf = old$baf[0]
+  expect_s3_class(ggplot2::ggplot_build(plot_cell_tracks(old, cb, raster = FALSE)[[2]]), "ggplot_built")
+  ct = clone_tracks(pc_tumour_run())
+  ct$baf = ct$baf[0]
+  p = plot_clone_tracks(ct, ct$meta$clone[1], raster = FALSE)
+  for (i in 1:3) expect_s3_class(ggplot2::ggplot_build(p[[i]]), "ggplot_built")
+})
+
 test_that("plot_cells.R: --style, --bin and the clone profiles of a tumour run", {
   skip_if_not(testthat::is_checking() || isTRUE(as.logical(Sys.getenv("LASCO_TEST_CLI", "FALSE"))))
   skip_on_cran()
@@ -865,4 +897,18 @@ test_that("plot_cells.R: --style, --bin and the clone profiles of a tumour run",
     expect_true(any(grepl(b$msg, log, fixed = TRUE)), info = paste(b$msg, paste(log, collapse = "\n")))
     expect_true(any(grepl("Usage: plot_cells.R --run", log, fixed = TRUE)), info = b$msg)
   }
+  # without --tracks a size the tracks will not have stops before anything is read or computed (1 Mb, --agg and the
+  # default bins); --agg makes its size valid
+  od3 = file.path(tempdir(), "plotcells_cli_tum_out3")
+  unlink(od3, recursive = TRUE)
+  log = run("--run", rd, "--features", ff, "--out", od3, "--bin", "2e6")
+  expect_false(is.null(attr(log, "status")))
+  expect_true(any(grepl("--bin 2000000 is not a window size of the tracks (1000000, 5000000, 10000000)", log, fixed = TRUE)),
+              info = paste(log, collapse = "\n"))
+  expect_false(any(grepl("reading features", log, fixed = TRUE)))
+  expect_false(dir.exists(od3))
+  log = run("--run", rd, "--features", ff, "--out", od3, "--cells", cl, "--cores", "1", "--heatmap", "off",
+            "--clone-profiles", "off", "--agg", "2e6", "--bin", "2e6")
+  expect_null(attr(log, "status"), info = paste(log, collapse = "\n"))
+  expect_true(file.exists(file.path(od3, "cells.tsv")))
 })

@@ -782,7 +782,9 @@ cell_unit = function(tracks, cc, bin = "auto", min_hap = 3) {
   bd = pick_bin(bin, m$n_frag, unique(tracks$depth$size))
   agg = tracks_agg(tracks)
   has_bs = "size" %in% names(tracks$baf)
-  bb = nearest_size(max(bd, agg), if (has_bs) unique(tracks$baf$size) else agg)
+  bsz = if (has_bs) unique(stats::na.omit(tracks$baf$size)) else numeric()
+  # no BAF window at all (e.g. no allele votes): the size the BAF would have, for the title
+  bb = if (length(bsz)) nearest_size(max(bd, agg), bsz) else max(bd, agg)
   d = tracks$depth[cell == cc & size == bd, .(chrom, start, end, log2)]
   b = tracks$baf[cell == cc & n_hap >= min_hap]
   if (has_bs) b = b[size == bb]
@@ -870,10 +872,17 @@ track_legend = function(haploid = TRUE, faded = TRUE, base_size = 11) {
 }
 utils::globalVariables(c("k", "m"))
 
-# a page of figures with the legend under them
+# a page of figures with the legend directly under the last one; on a partial last page the free space (the height of
+# the missing figures) goes below the legend, so the figures keep their size
 track_page = function(ps, per_page, legend) {
-  if (length(ps) < per_page) ps = c(ps, rep(list(patchwork::plot_spacer()), per_page - length(ps)))
-  patchwork::wrap_plots(c(ps, list(legend)), ncol = 1, heights = c(rep(1, per_page), 0.06))
+  rest = per_page - length(ps)
+  plots = c(ps, list(legend))
+  heights = c(rep(1, length(ps)), 0.06)
+  if (rest > 0) {
+    plots = c(plots, list(patchwork::plot_spacer()))
+    heights = c(heights, rest)
+  }
+  patchwork::wrap_plots(plots, ncol = 1, heights = heights)
 }
 
 #' Plot the tracks of one clone pseudobulk
