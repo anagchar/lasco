@@ -574,8 +574,19 @@ test_that("style = \"classic\" draws the figure of 0.2.2, also from tracks of ea
     po = plot_cell_tracks(old, cc, raster = FALSE, style = "classic")
     expect_equal(pc_layers(pn), pc_layers(po))
     expect_identical(pn[[1]]$labels$title, po[[1]]$labels$title)
-    # the black depth points are the agg windows alone (no 10 Mb points), the BAF points the agg windows
-    expect_identical(nrow(ggplot2::layer_data(pn[[1]], 4)), nrow(tr$depth[cell == cc & size == 5e6]))
+    # the figure of 0.2.2 (layers: shading, 0 line, 1 Mb points, agg points, segments): grey 1 Mb log2 and black agg
+    # log2 (no 10 Mb points) squished into [-2, 2], segments at the expected log2 coloured by state label and dashed
+    # when inherited; the BAF points are the agg windows
+    sq = function(v) pmin(pmax(v, -2), 2)
+    l3 = ggplot2::layer_data(pn[[1]], 3); l4 = ggplot2::layer_data(pn[[1]], 4); l5 = ggplot2::layer_data(pn[[1]], 5)
+    expect_equal(l3$y, sq(tr$depth[cell == cc & size == 1e6, log2]))
+    expect_identical(unique(l3$colour), "grey60")
+    expect_equal(l4$y, sq(tr$depth[cell == cc & size == 5e6, log2]))
+    expect_identical(unique(l4$colour), "black")
+    f = tr$fit[cell == cc]
+    expect_equal(l5$y, sq(f$log2_exp))
+    expect_identical(l5$colour, unname(lasco:::state_colours(f$label)[f$label]))
+    expect_identical(as.character(l5$linetype), ifelse(f$source == "inherited", "22", "solid"))
     expect_identical(nrow(ggplot2::layer_data(pn[[2]], 3)), nrow(tr$baf[cell == cc & size == 5e6 & n_hap >= 3]))
   }
 })
@@ -711,6 +722,19 @@ test_that("the copy-number style: depth on the copy-number scale, colours by the
   pb = plot_cell_tracks(tr, cb_conf, raster = FALSE)[[2]]
   fl = ggplot2::layer_data(pb, pc_layer_of(pb, "GeomSegment"))
   expect_true(all(c(0.95, 0.05) %in% round(fl$y, 6)))
+  # normal mode: an event on the cell's whole-chromosome neutral row; one fitted line at each position
+  ev = data.table(cell = ca, chrom = "chr21", start = 0, end = 1e7, state = "gain", top_region = "chr21", score = 5,
+                  level = "cell", top_class = "chrom", n_regions = 1L)
+  nt = cell_tracks(feat, new_lasco("normal", cells = res$cells, regions = res$regions, events = ev), cells = ca,
+                   orient = "pseudobulk")
+  pn = plot_cell_tracks(nt, ca, raster = FALSE)[[1]]
+  sn = as.data.table(ggplot2::layer_data(pn, pc_layer_of(pn, "GeomSegment")))
+  o21 = nt$genome[chrom == "chr21", offset]
+  ev_x = c(o21 + nt$fit[source == "confirmed", start], o21 + nt$fit[source == "confirmed", end])
+  expect_identical(nrow(sn[abs(y - 3) < 1e-9]), 1L)
+  expect_equal(c(sn[abs(y - 3) < 1e-9, x], sn[abs(y - 3) < 1e-9, xend]), ev_x)
+  expect_identical(nrow(sn[abs(y - 2) < 1e-9 & x < ev_x[2] & xend > ev_x[1]]), 0L)   # no neutral line under the event
+  expect_true(any(abs(sn$y - 2) < 1e-9 & abs(sn$x - ev_x[2]) < 1e-6))                 # the rest of chr21 at 2
   # the colours are the heatmap's keys
   expect_identical(lasco:::hm_total_key(c(0, 1, 2, 3, 9), c(2L, 2L, 2L, 1L, 2L)), c("-2", "-1", "0", "2", "6"))
   expect_identical(lasco:::hm_minor_key(c(0, 1, 3, 0), c(2L, 2L, 2L, 1L)), c("0", "1", "2", "1"))

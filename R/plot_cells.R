@@ -756,7 +756,24 @@ track_unit = function(depth, baf, fit, g, mirror, title) {
   # a chromosome's last BAF window ends at start + size, past the chromosome's end: drawn at the middle of its part
   # inside the chromosome
   b = key(copy(baf)[, end := pmin(end, g$len[match(chrom, g$chrom)])])
-  list(depth = to_genome(d, g), baf = to_genome(b, g), fit = to_genome(f, g), mirror = mirror, title = title)
+  f = to_genome(f, g)
+  list(depth = to_genome(d, g), baf = to_genome(b, g), fit = f, lines = cut_overlaps(f), mirror = mirror, title = title)
+}
+
+# the fitted lines: a segment that overlaps shorter ones (normal mode: the cell's events on its whole-chromosome
+# neutral row) only where they do not cover it, so that one line is drawn at each position
+cut_overlaps = function(f) {
+  len = f$gx1 - f$gx0
+  parts = lapply(seq_len(nrow(f)), function(i) {
+    h = f[len < len[i] & gx0 < f$gx1[i] & gx1 > f$gx0[i], .(gx0, gx1)]
+    if (!nrow(h)) return(f[i])
+    pc = hm_minus(f[i, .(gx0, gx1)], h)
+    if (!nrow(pc)) return(NULL)
+    r = f[rep(i, nrow(pc))]
+    r[, `:=`(gx0 = pc$gx0, gx1 = pc$gx1, gx = (pc$gx0 + pc$gx1) / 2)]
+  })
+  out = rbindlist(parts)
+  if (!nrow(out)) f[0] else out
 }
 
 # the figure of a cell
@@ -791,15 +808,16 @@ plot_track_unit = function(u, g, cn_max, raster, base_size = 11) {
   th = theme_tracks(base_size) + ggplot2::theme(legend.position = "none", plot.margin = ggplot2::margin(2, 6, 1, 6))
   vl = if (nrow(g) > 1) ggplot2::geom_vline(xintercept = g$offset[-1], colour = "grey85", linewidth = 0.25)
   f = u$fit
-  f[, yl := pmin(cn, top)]
+  ln = u$lines
+  ln[, yl := pmin(cn, top)]
   d = u$depth[, .(gx, y = pmin(cnv, top), col)]
-  lab = f[(tkey != "0" | (ploidy == 2L & minor == 0L)) & (gx1 - gx0) > 8e6]
+  lab = ln[(tkey != "0" | (ploidy == 2L & minor == 0L)) & (gx1 - gx0) > 8e6]
   # above the line, or under it near the top of the axis (where the squished points are)
   lab[, `:=`(yt = fifelse(yl > top - 1.2, yl - 0.15, yl + 0.15), vj = fifelse(yl > top - 1.2, 1, 0))]
 
   p1 = ggplot2::ggplot() + ggplot2::geom_hline(yintercept = 0:floor(top), colour = "grey92", linewidth = 0.25) + vl +
     points_layer(data = d, aes(gx, y, colour = col), size = s, stroke = 0, alpha = 0.8, raster = raster) +
-    ggplot2::geom_segment(data = f, aes(x = gx0, xend = gx1, y = yl, yend = yl), colour = "grey10", linewidth = 0.5) +
+    ggplot2::geom_segment(data = ln, aes(x = gx0, xend = gx1, y = yl, yend = yl), colour = "grey10", linewidth = 0.5) +
     ggplot2::geom_text(data = lab, aes(gx, yt, label = state, vjust = vj), size = base_size / 4.2, colour = "grey10",
                        check_overlap = TRUE) +
     ggplot2::scale_colour_manual(values = pal, guide = "none") + chrom_axis(g, FALSE) +
@@ -807,7 +825,7 @@ plot_track_unit = function(u, g, cn_max, raster, base_size = 11) {
                                 expand = ggplot2::expansion(add = 0.15), name = "copy number") +
     ggplot2::labs(x = NULL, title = u$title) + th
 
-  fe = f[!is.na(f_exp)]
+  fe = ln[!is.na(f_exp)]
   fl = if (u$mirror) rbind(fe[, .(gx0, gx1, y = f_exp)], fe[f_exp != 0.5, .(gx0, gx1, y = 1 - f_exp)]) else fe[, .(gx0, gx1, y = f_exp)]
   p2 = ggplot2::ggplot() + vl + ggplot2::geom_hline(yintercept = 0.5, colour = "grey75", linewidth = 0.3) +
     points_layer(data = u$baf, aes(gx, baf, colour = col), size = s, stroke = 0, alpha = 0.8, raster = raster) +
