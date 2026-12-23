@@ -4,7 +4,9 @@ name: Claude PR review
 #   reopened or marked ready for review (drafts are skipped until then).
 # - A maintainer can (re-)request a review on any PR, including fork PRs, by
 #   commenting `@claude review`. Fork PRs never get secrets on `pull_request`,
-#   so this is the only way they are reviewed.
+#   so this is the only way they are reviewed. The action skips fork PRs
+#   unless `allow_fork_prs` is "true" (below); it then still only runs Claude
+#   with read-only tools on files on disk, and never runs the fork's code.
 # The trusted base branch is checked out at the workspace root, so Claude only
 # loads settings, hooks and REVIEW.md from there. The PR head goes in `pr-head/`
 # and is only ever read, never executed.
@@ -77,6 +79,9 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # fork PRs (reached only through a maintainer's `@claude review`): without
+          # this the action skips them and the job still reports success
+          allow_fork_prs: "true"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ env.PR_NUMBER }}
