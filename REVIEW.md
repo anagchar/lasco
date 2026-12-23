@@ -11,7 +11,8 @@ pass or fail.
   (`tools/check_versions.sh`, the two copies of the centromere table, `tools/check_env.sh`),
   `lint` (ruff), and, when their inputs change, `python` (pytest, with a coverage floor),
   `integration` (the R readers on real extractor output, and `tools/smoke_test.sh`),
-  `r-cmd-check`, `r-tests` and `pkgdown-check`. A job skipped by the paths filter counts as
+  `r-cmd-check`, `r-tests` (planned and checked by `plan-tests` and `r-tests-sum`) and
+  `pkgdown-check`. A job skipped by the paths filter counts as
   passed: check that a change is covered by a job that actually runs (for example, a change
   to the extractor's output that no R test reads).
 - On pull requests `r-cmd-check` runs without tests, and `r-tests` runs only the R test files

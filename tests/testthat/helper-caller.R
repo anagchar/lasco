@@ -279,8 +279,8 @@ fake_votes = function(n_cells, atoms, clones, events, flip_prob = 0.5, seed = 1,
   v[]
 }
 
-# ---- simulation inputs shared by the caller tests (moved here from test-caller.R / test-clones.R so that
-# test-multi-seed.R can use them) --------------------------------------------------------------------------------
+# ---- simulation inputs shared by the caller tests (moved here from test-caller.R / test-clones.R, now
+# test-clones-tum2.R and test-clones-sims.R, so that test-multi-seed.R can use them) -------------------------------
 
 # features of a simulation (stand-in for cell_features()): celltype expected counts, per-cell window z with sd_null = 1.4826 MAD over
 # the cell's regions of the same class, and anchored molecule votes (hybrid-like phasing: one block per chromosome)

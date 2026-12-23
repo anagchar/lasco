@@ -69,15 +69,21 @@ its jobs and is the status check required for merging; a job skipped by the path
   `R/` the test files that the coverage map `tests/test-map.tsv` lists for it (a change outside any function selects
   every test of that file), every changed test file, and for `inst/scripts/`, `inst/config/` and `inst/extdata/` the
   test files that name the changed file. Changes to the test helpers, `DESCRIPTION`, `NAMESPACE`, the map, the
-  selector or its tests (`tools/tests/`) or `check.yaml`, or a changed function the map does not know, run every test
-  file. A changed function that no test runs (new, or listed in the map without a test file) selects nothing and gets a
-  warning in the job summary: add a test for it. Pushes to `main` run the full R CMD check with every test, on Ubuntu
-  and macOS.
+  selector, the sharder or their tests (`tools/tests/`) or `check.yaml`, or a changed function the map does not know,
+  run every test file. A changed function that no test runs (new, or listed in the map without a test file) selects
+  nothing and gets a warning in the job summary: add a test for it. Pushes to `main` run every test file in `r-tests`
+  on Ubuntu and macOS, and R CMD check without the tests.
+- Sharding: `plan-tests` packs the test files into shards of about 10 min (`tools/shard_tests.R`, from the run times in
+  `tests/test-times.tsv`; a file not listed there counts as the median), `r-tests` runs one job per platform and shard,
+  and `r-tests-sum` checks that every planned test file ran exactly once on every platform. The tools' own tests:
+  `TESTTHAT_PARALLEL=FALSE Rscript -e 'testthat::test_dir("tools/tests")'`.
 - The map comes from covr (`Rscript tools/build_test_map.R`, which also writes the line coverage per file to
-  `tests/coverage-summary.tsv`). The weekly run rebuilds it and opens a pull request when it changed; rebuild it by
-  hand after moving tests between files or splitting a file in `R/`.
+  `tests/coverage-summary.tsv` and the run time per test file to `tests/test-times.tsv`). The weekly run rebuilds them
+  and opens a pull request when they changed; rebuild the map by hand after moving tests between files or splitting a
+  file in `R/`, and add the new files' times to `tests/test-times.tsv` when splitting a test file.
 - Only in the weekly scheduled run and manual runs (`gh workflow run check.yaml`): every job regardless of the paths
-  filter, with R CMD check also on R oldrel-1 (Ubuntu) and macOS, pytest also on Python 3.11 and 3.13, and `test-map`.
+  filter, with the R tests and R CMD check also on R oldrel-1 (Ubuntu) and macOS (R CMD check runs the tests only on
+  Ubuntu R release), pytest also on Python 3.11 and 3.13, and `test-map`.
 
 `.github/workflows/container.yaml` builds the image on pull requests that change it or the packages' dependencies
 (`containers/`, `environment.yml`, `DESCRIPTION`, `python/pyproject.toml`, `inst/scripts/`, `tools/smoke_test.sh`),
