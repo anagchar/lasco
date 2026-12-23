@@ -262,7 +262,8 @@ test_that("plot_cells.R on a call_scn.R --features run reads the recorded featur
   expect_true(any(grepl(paste0("reading the run's features ", normalizePath(frds), " (the `features:` line of NOTES.md)"), log, fixed = TRUE)),
               info = paste(log, collapse = "\n"))
   expect_false(any(grepl("cell_features", log, fixed = TRUE)))
-  expect_equal(readRDS(file.path(po, "tracks.rds")), cell_tracks(fe, read_lasco(rp), cells = cells))
+  # the script asks for 1, 5 and 10 Mb windows
+  expect_equal(readRDS(file.path(po, "tracks.rds")), cell_tracks(fe, read_lasco(rp), cells = cells, bins = c(1e6, 5e6, 1e7)))
   # copies of the run with another features file and stamp (NULL: no `features_file:` line, as in runs written before
   # it was recorded), with or without the centromeres line
   ro_pre = function(name, features, stamp, drop_cen = FALSE) {

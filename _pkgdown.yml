@@ -136,11 +136,14 @@ reference:
       - cell_piece_data
   - title: Plots
     desc: >
-      Single-cell depth and B-allele fraction tracks.
+      Single-cell and clone depth and B-allele fraction tracks, copy-number heatmaps.
     contents:
       - cell_tracks
       - plot_cell_tracks
       - plot_cells_pdf
+      - clone_tracks
+      - plot_clone_tracks
+      - plot_clones_pdf
       - cn_heatmap_data
       - plot_cn_heatmap
   - title: Simulation
