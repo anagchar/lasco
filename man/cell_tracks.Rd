@@ -11,7 +11,8 @@ cell_tracks(
   agg = 5e+06,
   orient = c("auto", "clone", "pseudobulk", "none"),
   min_ref = 30,
-  phase_span = NULL
+  phase_span = NULL,
+  bins = numeric()
 )
 }
 \arguments{
@@ -30,17 +31,22 @@ cell_tracks(
 \item{phase_span}{phase-set cap of the oriented BAF (bp): NULL = the span the result's run applied, on the
 chromosomes it applied it to (none for a result without one), a number overrides it on every chromosome, \code{Inf} =
 no cap}
+
+\item{bins}{further window sizes of the depth and BAF (bp, each at least 1e6; default none): the plots pick one of
+the sizes per cell (see \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}), e.g. \code{c(1e6, 5e6, 1e7)} for 10 Mb windows of shallow cells}
 }
 \value{
 list of data.tables \code{depth} (cell, chrom, start, end, size, log2), \code{baf} (cell, chrom, start, end, nA,
-n_hap, baf, se), \code{fit} (cell, clone, chrom, start, end, state, cn, label, source, ploidy, base, log2_exp,
-f_exp), \code{meta} and \code{genome}; attributes \code{orient} and \code{mode}, and \code{phase_span} when the BAF used a cap
+n_hap, baf, se, size), \code{fit} (cell, clone, chrom, start, end, state, cn, label, source, ploidy, base, log2_exp,
+f_exp, contrast, baseline), \code{meta} and \code{genome}; attributes \code{orient}, \code{mode}, \code{agg}, \code{bins} and \code{cn_max}, and
+\code{phase_span} when the BAF used a cap
 }
 \description{
 Builds, for a set of cells, the data behind \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}:
 \itemize{
-\item \code{depth}: per cell and window the log2 ratio \code{log2((x + 0.5) / (e + 0.5))} of the features' 1 Mb windows and of
-\code{agg} windows. As in \code{\link[=clone_profiles]{clone_profiles()}}, relative to the reference pool when it has at least \code{min_ref} cells
+\item \code{depth}: per cell and window the log2 ratio \code{log2((x + 0.5) / (e + 0.5))} of the features' 1 Mb windows, of
+\code{agg} windows and of the further window sizes of \code{bins}, if any (\code{size} tells them apart; the plots draw one size
+per figure, see \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}). As in \code{\link[=clone_profiles]{clone_profiles()}}, relative to the reference pool when it has at least \code{min_ref} cells
 and centred on the cell's autosomal median, so the track is on the scale of the clone segments. The
 copy-number baseline (\code{base}, the copy number at log2 0) follows the caller's expected depth. Tumour mode: the
 chromosome's ploidy with a reference pool, else 2 whatever the features' depth method (as \code{\link[=caller_tumour]{caller_tumour()}}
@@ -49,7 +55,9 @@ depth is relative to other cells of the sample (a reference pool, or the feature
 else 2 (\code{model} depth); without a depth method in the features' notes, the ploidy.
 When the result's \code{clones} has a \code{baseline} column (the clone's ploidy baseline B, with absolute copy-number
 states), \code{base} is scaled by B / 2 for the cell's clone (NA or no column: 2, i.e. unchanged).
-\item \code{baf}: per cell and \code{agg} window the oriented haplotype-A fraction \code{nA / (nA + nB)} of the cell's molecule votes.
+\item \code{baf}: per cell and window the oriented haplotype-A fraction \code{nA / (nA + nB)} of the cell's molecule votes, in
+\code{agg} windows and in the windows of every size of \code{bins} above \code{agg}, if any (\code{size}; each size oriented on its
+own windows).
 Phase blocks are oriented with \code{\link[=orient_blocks]{orient_blocks()}} (ties dropped) by a leave-one-out pseudobulk: of the cell's
 clone (\code{orient = "clone"}, the confirmation's orientation) or of all cells (\code{"pseudobulk"}); \code{"none"} keeps
 the phased haplotypes as they are (meaningful with chromosome-wide phasing). \code{"auto"}: \code{"clone"} in tumour mode,
@@ -66,9 +74,19 @@ event with \code{config} 3:0, \code{\link[=caller_normal]{caller_normal()}} with
 gain configurations, e.g. 2:1, 3:1 or 4:1 of a window gain, as an ordinary gain) on a neutral baseline; events without coordinates take those of their \code{top_region}, else the whole chromosome.
 Expected log2 \code{c * log2(max(cn, 0.2) / base)} (\code{c} the clone's depth contrast, 1 in normal mode or when the
 result has none) and expected major fraction \code{0.5 + a * (f - 0.5)} (\code{a} the clone's orientation attenuation,
-likewise 1). Haploid chromosomes are the chrX / chrY rows with \code{allelic_ok} FALSE in the result's regions; a
-result without that column is treated as diploid throughout.
+likewise 1); \code{contrast} is that \code{c} and \code{baseline} the clone's ploidy baseline B (2 without one). Haploid
+chromosomes are the chrX / chrY rows with \code{allelic_ok} FALSE in the result's regions; a result without that column
+is treated as diploid throughout.
 \item \code{meta}: one row per cell (clone, posterior, assigned, n_frag, number of confirmed / inherited segments).
 \item \code{genome}: chromosome offsets for a concatenated genome axis.
 }
+}
+\details{
+Attribute \code{cn_max}: the upper end of the copy-number axis of \code{\link[=plot_cell_tracks]{plot_cell_tracks()}}, the highest called total copy
+number of the result (its clone segments in tumour mode, the nominal states of its events in normal mode; all of
+them, not only those of \code{cells}), at least 4 and at most 8.
+
+With the default \code{bins} the tables are those of earlier versions (depth at 1 Mb and \code{agg}, BAF at \code{agg}), plus
+the \code{size} column of \code{baf} and the \code{contrast} and \code{baseline} columns of \code{fit}. \code{bins = c(1e6, 5e6, 1e7)} (as the
+command-line script asks for) adds the 10 Mb windows, which \code{\link[=plot_cell_tracks]{plot_cell_tracks()}} draws for shallow cells.
 }

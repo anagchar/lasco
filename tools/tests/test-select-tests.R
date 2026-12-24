@@ -1,6 +1,8 @@
 # Tests of tools/select_tests.R on throwaway git repositories: a tiny fake package with a fake tests/test-map.tsv,
 # a `base` tag on main and a `pr` branch with one commit on top. Run from the repository root:
-#   Rscript -e 'testthat::test_dir("tools/tests")'
+#   TESTTHAT_PARALLEL=FALSE Rscript -e 'testthat::test_dir("tools/tests")'
+# (serially: testthat would take Config/testthat/parallel from the package's DESCRIPTION, and its workers fail
+# outside a package)
 
 library(testthat)
 
@@ -153,11 +155,13 @@ test_that("a changed function absent from the map that exists on the base runs e
   expect_identical(one(lines = list(list("R/c.R", "w = function() 0", "w = function() 1"))), "ALL")
 })
 
-test_that("helpers, DESCRIPTION, the map, the selector and its tests run everything", {
+test_that("helpers, DESCRIPTION, the map, the selector, the sharder and their tests run everything", {
   expect_identical(one(edits = list("tests/testthat/helper-x.R" = "x = 2")), "ALL")
   expect_identical(one(edits = list("DESCRIPTION" = c("Package: fake", "Version: 1"))), "ALL")
   expect_identical(one(edits = list("tests/test-map.tsv" = c(base_files[["tests/test-map.tsv"]], "R/c.R\tw\ta"))), "ALL")
   expect_identical(one(edits = list("tools/select_tests.R" = "# x")), "ALL")
+  expect_identical(one(edits = list("tools/shard_tests.R" = "# x")), "ALL")
+  expect_identical(one(edits = list("tools/build_test_map.R" = "# x")), "ALL")
   expect_identical(one(edits = list("tools/tests/test-select-tests.R" = "# x")), "ALL")
   expect_identical(one(edits = list("R/sysdata.rda" = "x")), "ALL")
 })
@@ -187,6 +191,12 @@ test_that("config and data files run the test files and tested functions naming 
 
 test_that("documentation, Python and man pages alone run nothing", {
   expect_identical(one(edits = list("README.md" = "fake 2", "python/x.py" = "x = 2", "man/f.Rd" = "% fake 2")), "NONE")
+})
+
+test_that("the test run times (they only change the shard packing) and the coverage summary alone run nothing", {
+  expect_identical(one(edits = list("tests/test-times.tsv" = c("test_file\tseconds", "a\t1.0", "b\t2.0"))), "NONE")
+  expect_identical(one(edits = list("tests/coverage-summary.tsv" = c("r_file\tlines\tcovered\tpercent", "TOTAL\t1\t1\t100.0"))),
+                   "NONE")
 })
 
 test_that("test files the map does not know run with any selection", {

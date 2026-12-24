@@ -1,17 +1,22 @@
 name: check
 
 # Pull requests run the jobs whose inputs changed (paths filter in `changes`):
-#   - R CMD check on Ubuntu (R release) without the tests, and `r-tests`: the R test files that exercise the R functions
-#     the pull request changes (tools/select_tests.R, from the coverage map tests/test-map.tsv; changes to helpers,
-#     DESCRIPTION, NAMESPACE, the map or this file run every test file);
+#   - R CMD check on Ubuntu (R release) without the tests;
+#   - the R test files that exercise the R functions the pull request changes (tools/select_tests.R, from the coverage
+#     map tests/test-map.tsv; changes to helpers, DESCRIPTION, NAMESPACE, the map or this file run every test file);
 #   - pytest on Python 3.10 and 3.12 (with line coverage on 3.12);
 #   - `integration`: real extractor output read by the R package, and tools/smoke_test.sh (BAM -> extractor -> caller
 #     command line).
-# Pushes to main run R CMD check with every test on Ubuntu and macOS. The weekly scheduled run and manual runs run every
-# job on the wide matrix (R CMD check on Ubuntu R release and oldrel-1 and macOS, pytest on Python 3.10-3.13) and
-# rebuild the coverage map (`test-map`), opening a pull request when it changed. Tests run with NOT_CRAN=true, so
-# skip_on_cran() tests run too (setup-r sets it), and with LASCO_TEST_CLI=true where the package is installed (the
-# inst/scripts tests).
+# R tests: `plan-tests` picks the test files (the selection above on pull requests, every file otherwise) and the
+# platforms, and packs the files into shards of about 10 min (tools/shard_tests.R, from the run times in
+# tests/test-times.tsv); `r-tests` runs one job per platform and shard; `r-tests-sum` checks that every planned test file
+# ran exactly once on every platform and sums up the counts. R CMD check runs without the tests, except on the weekly
+# Ubuntu R release entry (which keeps the tests/testthat.R harness exercised).
+# Pushes to main that change R inputs run every R test file and R CMD check on Ubuntu and macOS (R release). The weekly scheduled run and manual runs run every job on the
+# wide matrix (R tests and R CMD check on Ubuntu R release and oldrel-1 and macOS, pytest on Python 3.10-3.13) and
+# rebuild the coverage map (`test-map`), opening a pull request when it or the test run times changed. Tests run with
+# NOT_CRAN=true, so skip_on_cran() tests run too (setup-r sets it), and with LASCO_TEST_CLI=true where the package is
+# installed (`r-tests`: the inst/scripts tests).
 # A skipped job passes; `ci-ok` sums up all jobs and is the one status check to require for merging.
 # BH is pinned to 1.90.0-1 wherever the package's dependencies are installed: BiocParallel 1.46.0 (through Rsamtools)
 # does not compile against BH 1.93.0. Drop the pin when a BiocParallel release builds with the current BH.
@@ -88,6 +93,7 @@ jobs:
               - 'NEWS.md'
               - '.Rbuildignore'
               - 'tools/select_tests.R'
+              - 'tools/shard_tests.R'
               - 'tools/build_test_map.R'
               - 'tools/tests/**'
               - '.github/workflows/check.yaml'
@@ -187,21 +193,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # pull requests: Ubuntu, R release; pushes to main add macOS; scheduled and manual runs also R oldrel-1 on Ubuntu
+        # pull requests: Ubuntu, R release; pushes to main add macOS; scheduled and manual runs also R oldrel-1 on Ubuntu.
+        # `tests`: the one entry that checks with the tests (scheduled and manual runs, Ubuntu R release), so the
+        # tests/testthat.R harness stays exercised; everywhere else `r-tests` runs the tests, in shards.
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-latest", "r": "release"}]' ||
           (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-          '[{"os": "ubuntu-latest", "r": "release"}, {"os": "ubuntu-latest", "r": "oldrel-1"}, {"os": "macos-latest", "r": "release"}]' ||
+          '[{"os": "ubuntu-latest", "r": "release", "tests": true}, {"os": "ubuntu-latest", "r": "oldrel-1"}, {"os": "macos-latest", "r": "release"}]' ||
           '[{"os": "ubuntu-latest", "r": "release"}, {"os": "macos-latest", "r": "release"}]') }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
-      # testthat runs the test files in parallel (DESCRIPTION Config/testthat/parallel). Memory bounds the workers: the
-      # suite peaks at about 7 GB serially, 9 GB with 2 workers and 16 GB with 4 (each worker builds its own simulated
-      # fixtures). Ubuntu runners (16 GB): 3 workers (the call-scn file alone takes ~19 min and bounds the run anyway);
-      # macOS runners (7 GB): serial.
-      TESTTHAT_PARALLEL: ${{ startsWith(matrix.os, 'macos') && 'FALSE' || 'TRUE' }}
-      TESTTHAT_CPUS: 3
+      # for the entry with the tests (Ubuntu): testthat runs the test files in parallel (DESCRIPTION
+      # Config/testthat/parallel). Memory bounds the workers: the suite peaks at about 7 GB serially, 9 GB with 2 workers
+      # and 16 GB with 4 (each worker builds its own simulated fixtures). Ubuntu runners (16 GB), but this is the
+      # weekly job nobody waits on: 2 workers, well inside the memory (the weekly run of 2026-12-21 with 3 workers ended in
+      # a runner shutdown after 79 min).
+      TESTTHAT_PARALLEL: TRUE
+      TESTTHAT_CPUS: 2
       # one BLAS / OpenMP / data.table thread per worker; with multithreaded libraries the workers oversubscribe the
       # cores (measured: slower than serial)
       OMP_NUM_THREADS: 1
@@ -223,28 +232,27 @@ jobs:
           needs: check
       - uses: r-lib/actions/check-r-package@v2
         with:
-          # pull requests check without the tests: `r-tests` runs the ones the change selects
+          # without the tests (`r-tests` runs them), except on the entry marked `tests`
           args: >-
-            ${{ github.event_name == 'pull_request' && 'c("--no-manual", "--as-cran", "--no-tests")' ||
-            'c("--no-manual", "--as-cran")' }}
+            ${{ matrix.tests && 'c("--no-manual", "--as-cran")' || 'c("--no-manual", "--as-cran", "--no-tests")' }}
           error-on: '"warning"'
 
-  r-tests:
-    # pull requests only: the R test files that exercise what the pull request changes (tools/select_tests.R). The
-    # package is installed, so the inst/scripts tests (LASCO_TEST_CLI) run too.
+  plan-tests:
+    # which R test files run, in which shards and on which platforms. Pull requests: the test files the change selects
+    # (tools/select_tests.R) on Ubuntu R release; pushes to main: every test file on Ubuntu and macOS (R release);
+    # scheduled and manual runs: every test file on Ubuntu R release and oldrel-1 and macOS. tools/shard_tests.R packs
+    # the files into shards of about 10 min from tests/test-times.tsv, with an anchored testthat filter per shard. The
+    # selector and the sharder need only base R and git; their own tests (tools/tests) need testthat (and jsonlite).
+    # Outputs: `shards` (JSON: name, filter, files, est_min), `platforms` (JSON: os, r), `run` (any shard to run).
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.r == 'true'
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
+      needs.changes.outputs.r == 'true'
     runs-on: ubuntu-latest
-    env:
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      NOT_CRAN: true
-      LASCO_TEST_CLI: true
-      # parallel workers and threads as in r-cmd-check (Ubuntu)
-      TESTTHAT_PARALLEL: TRUE
-      TESTTHAT_CPUS: 3
-      OMP_NUM_THREADS: 1
-      OPENBLAS_NUM_THREADS: 1
-      R_DATATABLE_NUM_THREADS: 1
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      shards: ${{ steps.plan.outputs.shards }}
+      platforms: ${{ steps.plan.outputs.platforms }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -252,37 +260,202 @@ jobs:
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-      - name: select the test files
-        id: select
+      - name: the selector's and the sharder's own tests
         env:
+          # serially: testthat would take Config/testthat/parallel from DESCRIPTION, and its workers fail outside a package
+          TESTTHAT_PARALLEL: FALSE
+        run: |
+          Rscript -e 'install.packages(c("testthat", "jsonlite"))'
+          Rscript -e 'testthat::test_dir("tools/tests", stop_on_failure = TRUE)'
+      - name: select the test files and pack them into shards
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          sel=$(Rscript tools/select_tests.R "$BASE_SHA" --summary "$RUNNER_TEMP/selection.md")
-          cat "$RUNNER_TEMP/selection.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT" = pull_request ]; then
+            sel=$(Rscript tools/select_tests.R "$BASE_SHA" --summary "$GITHUB_STEP_SUMMARY")
+          else
+            sel=ALL
+            printf '## R test selection\n\nAll R test files run (%s).\n\n' "$EVENT" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "selection: $sel"
-          echo "filter=$sel" >> "$GITHUB_OUTPUT"
+          # on its own line, so a sharder error fails the step (it prints nothing then, never [])
+          shards=$(Rscript tools/shard_tests.R "$sel" --check --summary "$GITHUB_STEP_SUMMARY")
+          echo "shards: $shards"
+          python3 -c 'import json, sys; json.loads(sys.argv[1])' "$shards"
+          # fail closed: only NONE may give no shard
+          if [ "$sel" != NONE ] && [ "$shards" = "[]" ]; then
+            echo "::error::the selection $sel gave no shard"
+            exit 1
+          fi
+          case "$EVENT" in
+            pull_request) platforms='[{"os": "ubuntu-latest", "r": "release"}]' ;;
+            push) platforms='[{"os": "ubuntu-latest", "r": "release"}, {"os": "macos-latest", "r": "release"}]' ;;
+            *) platforms='[{"os": "ubuntu-latest", "r": "release"}, {"os": "ubuntu-latest", "r": "oldrel-1"}, {"os": "macos-latest", "r": "release"}]' ;;
+          esac
+          if [ "$shards" = "[]" ]; then run=false; else run=true; fi
+          {
+            echo "shards=$shards"
+            echo "platforms=$platforms"
+            echo "run=$run"
+          } >> "$GITHUB_OUTPUT"
+          printf 'Platforms: `%s`\n\n' "$platforms" >> "$GITHUB_STEP_SUMMARY"
+
+  r-tests:
+    # the planned R test files, one job per platform and shard, on the installed package (so the inst/scripts tests,
+    # LASCO_TEST_CLI, run too). Each job writes per test file the number of tests, expectations, failures, skips, errors
+    # and seconds to an artifact (counts-*) that `r-tests-sum` checks against the plan.
+    needs: plan-tests
+    if: needs.plan-tests.outputs.run == 'true'
+    name: r-tests (${{ matrix.platform.os }}, ${{ matrix.platform.r }}, ${{ matrix.shard.name }})
+    runs-on: ${{ matrix.platform.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.plan-tests.outputs.platforms) }}
+        shard: ${{ fromJSON(needs.plan-tests.outputs.shards) }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+      LASCO_TEST_CLI: true
+      # testthat runs a shard's test files in parallel (DESCRIPTION Config/testthat/parallel). Memory bounds the workers:
+      # the suite peaks at about 7 GB serially, 9 GB with 2 workers and 16 GB with 4 (each worker builds its own
+      # simulated fixtures). Ubuntu runners (16 GB): 3 workers; macOS runners (7 GB): serial.
+      TESTTHAT_PARALLEL: ${{ startsWith(matrix.platform.os, 'macos') && 'FALSE' || 'TRUE' }}
+      TESTTHAT_CPUS: ${{ startsWith(matrix.platform.os, 'macos') && '1' || '3' }}
+      # one BLAS / OpenMP / data.table thread per worker; with multithreaded libraries the workers oversubscribe the
+      # cores (measured: slower than serial)
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      R_DATATABLE_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.platform.r }}
+          use-public-rspm: true
       - name: tabix (fast fragment reads, used by the tests)
-        if: steps.select.outputs.filter != 'NONE'
-        run: sudo apt-get update && sudo apt-get install -y tabix
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y tabix; else brew install htslib; fi
       - uses: r-lib/actions/setup-r-dependencies@v2
-        if: steps.select.outputs.filter != 'NONE'
         with:
           extra-packages: url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz, local::.
-      - name: the selector's own tests
-        if: steps.select.outputs.filter != 'NONE'
-        run: Rscript -e 'testthat::test_dir("tools/tests", stop_on_failure = TRUE)'
-      - name: run the selected test files on the installed package
-        if: steps.select.outputs.filter != 'NONE'
+      - name: run the shard's test files on the installed package
         env:
-          FILTER: ${{ steps.select.outputs.filter }}
+          FILTER: ${{ matrix.shard.filter }}
+          PLATFORM_OS: ${{ matrix.platform.os }}
+          PLATFORM_R: ${{ matrix.platform.r }}
+          SHARD: ${{ matrix.shard.name }}
+        shell: Rscript {0}
         run: |
           # testthat takes the number of workers from getOption("Ncpus") before TESTTHAT_CPUS, and the runner's R
           # profile sets Ncpus = 1 (R CMD check does not read that profile)
-          Rscript -e '
-            options(Ncpus = as.integer(Sys.getenv("TESTTHAT_CPUS")))
-            f = Sys.getenv("FILTER"); if (f == "ALL") f = NULL
-            testthat::test_dir("tests/testthat", package = "lasco", load_package = "installed", filter = f,
-                               reporter = "check", stop_on_failure = TRUE)'
+          cpus = suppressWarnings(as.integer(Sys.getenv("TESTTHAT_CPUS")))
+          if (!is.na(cpus)) options(Ncpus = cpus)
+          filter = Sys.getenv("FILTER")
+          # the check reporter prints the failures; stop_on_failure = FALSE returns the results, checked below
+          t0 = Sys.time()
+          res = testthat::test_dir("tests/testthat", package = "lasco", load_package = "installed", filter = filter,
+                                   reporter = "check", stop_on_failure = FALSE)
+          wall = round(as.numeric(difftime(Sys.time(), t0, units = "secs")), 1)
+          df = as.data.frame(res)
+          # one row per test file the filter selects (as testthat does), also those that recorded no test
+          test_name = function(f) sub("^test[-_]?", "", sub("\\.[rR]$", "", basename(f)))
+          files = test_name(list.files("tests/testthat", pattern = "^test.*\\.[rR]$"))
+          files = sort(files[grepl(filter, files)], method = "radix")
+          df$test_file = test_name(df$file)
+          per_file = function(f) vapply(files, function(n) as.numeric(f(df[df$test_file == n, , drop = FALSE])), numeric(1))
+          counts = data.frame(os = Sys.getenv("PLATFORM_OS"), r = Sys.getenv("PLATFORM_R"), shard = Sys.getenv("SHARD"),
+                              test_file = files, tests = per_file(nrow), expectations = per_file(function(d) sum(d$nb)),
+                              passed = per_file(function(d) sum(d$passed)), failed = per_file(function(d) sum(d$failed)),
+                              skipped = per_file(function(d) sum(d$skipped)), errors = per_file(function(d) sum(d$error)),
+                              warnings = per_file(function(d) sum(d$warning)),
+                              # per-file times only when serial (testthat records none from parallel workers)
+                              seconds = per_file(function(d) round(sum(d$real), 1)), shard_seconds = wall)
+          out = file.path(Sys.getenv("RUNNER_TEMP"), "counts")
+          dir.create(out, showWarnings = FALSE)
+          write.table(counts, file.path(out, sprintf("counts-%s-%s-%s.tsv", counts$os[1], counts$r[1], counts$shard[1])),
+                      sep = "\t", quote = FALSE, row.names = FALSE)
+          num = c("tests", "expectations", "passed", "failed", "skipped", "errors", "warnings", "seconds")
+          cat(sprintf("shard wall time: %.1f min\n", wall / 60))
+          cat(c(sprintf("### R tests: %s, R %s, shard %s", counts$os[1], counts$r[1], counts$shard[1]), "",
+                paste0("| test file | ", paste(num, collapse = " | "), " |"), paste0("|---", strrep("|---:", length(num)), "|"),
+                sprintf("| %s | %s |", counts$test_file, do.call(paste, c(counts[num], sep = " | "))), "",
+                sprintf("Shard wall time: %.1f min", wall / 60), ""),
+              file = Sys.getenv("GITHUB_STEP_SUMMARY"), sep = "\n", append = TRUE)
+          for (n in counts$test_file[counts$tests == 0]) cat(sprintf("::warning::test file %s recorded no test\n", n))
+          if (sum(df$failed) > 0 || any(df$error)) {
+            message(sprintf("%d failed expectations, %d tests with an error", sum(df$failed), sum(df$error)))
+            quit(save = "no", status = 1)
+          }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: counts-${{ matrix.platform.os }}-${{ matrix.platform.r }}-${{ matrix.shard.name }}
+          path: ${{ runner.temp }}/counts
+          if-no-files-found: warn
+
+  r-tests-sum:
+    # every planned R test file ran exactly once on every planned platform (a shard that broke before its counts were
+    # written leaves its files out); totals per platform in the job summary. Failed tests fail `r-tests` itself.
+    needs: [plan-tests, r-tests]
+    if: ${{ !cancelled() && needs.r-tests.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: counts-*
+          path: ${{ runner.temp }}/counts
+          merge-multiple: true
+      - name: every planned test file ran once per platform
+        env:
+          SHARDS: ${{ needs.plan-tests.outputs.shards }}
+          PLATFORMS: ${{ needs.plan-tests.outputs.platforms }}
+        shell: python3 {0}
+        run: |
+          import collections, csv, glob, json, os, sys
+          shards = json.loads(os.environ["SHARDS"])
+          platforms = json.loads(os.environ["PLATFORMS"])
+          plan = {f: s["name"] for s in shards for f in s["files"].split()}
+          rows = []
+          for p in sorted(glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "counts", "*.tsv"))):
+              with open(p, newline="") as fh:
+                  rows += list(csv.DictReader(fh, delimiter="\t"))
+          num = ["tests", "expectations", "passed", "failed", "skipped", "errors", "warnings"]
+          problems = []
+          out = ["## R tests per platform", "", f"{len(plan)} test files planned in {len(shards)} shards.", "",
+                 "| platform | test files | " + " | ".join(num) + " | test minutes (sum over shards) | longest shard |", "|---|---:" + "|---:" * len(num) + "|---:|---:|"]
+          keys = [(p["os"], p["r"]) for p in platforms]
+          for os_, r in keys:
+              mine = [x for x in rows if (x["os"], x["r"]) == (os_, r)]
+              n = collections.Counter(x["test_file"] for x in mine)
+              where = f"{os_}, R {r}"
+              for f in sorted(plan):
+                  if n[f] == 0:
+                      problems.append(f"{where}: test file {f} (shard {plan[f]}) did not run")
+                  elif n[f] > 1:
+                      problems.append(f"{where}: test file {f} ran {n[f]} times")
+              for f in sorted(set(n) - set(plan)):
+                  problems.append(f"{where}: test file {f} ran but was not planned")
+              for x in mine:
+                  if x["test_file"] in plan and x["shard"] != plan[x["test_file"]]:
+                      problems.append(f"{where}: test file {x['test_file']} ran in shard {x['shard']}, planned in {plan[x['test_file']]}")
+              tot = [sum(int(float(x[c])) for x in mine) for c in num]
+              walls = {x["shard"]: float(x["shard_seconds"]) / 60 for x in mine}
+              mins, longest = sum(walls.values()), max(walls.values(), default=0)
+              out.append(f"| {where} | {len(n)} | " + " | ".join(str(t) for t in tot) + f" | {mins:.1f} | {longest:.1f} |")
+          for x in rows:
+              if (x["os"], x["r"]) not in keys:
+                  problems.append(f"counts for an unplanned platform: {x['os']}, R {x['r']} ({x['test_file']})")
+          if problems:
+              out += ["", "Problems:", ""] + [f"- {p}" for p in problems]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+              fh.write("\n".join(out) + "\n\n")
+          print("\n".join(out))
+          for p in problems:
+              print(f"::error::{p}")
+          sys.exit(1 if problems else 0)
 
   pkgdown-check:
     # the site configuration (reference index, articles, URLs) before merging; the site itself is built after merge
@@ -307,24 +480,18 @@ jobs:
         shell: Rscript {0}
 
   test-map-shard:
-    # weekly and manual runs: covr over each R test file (tools/build_test_map.R), in shards balanced on measured run
-    # times (about 85 min serially); the last shard takes every test file the others do not name, new ones included
+    # weekly and manual runs: covr over each R test file (tools/build_test_map.R), in the shards of `plan-tests` (on
+    # these events every test file, packed from tests/test-times.tsv; covr times, which the merge writes back there)
+    needs: plan-tests
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    name: test-map-shard (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard:
-          - call-scn
-          - clones,loh-label,normalise,bins
-          - phase-span,window-gain,window-allelic,pool-window,event-fdr,caller-core,allelic
-          - multi-seed,robust-cli-io,plot-cells,features,nested-labels,robust-tumour,simulate,medicc2,utils
-          - rest
+        shard: ${{ fromJSON(needs.plan-tests.outputs.shards) }}
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      SHARDS: >-
-        call-scn clones loh-label normalise bins phase-span window-gain window-allelic pool-window event-fdr caller-core
-        allelic multi-seed robust-cli-io plot-cells features nested-labels robust-tumour simulate medicc2 utils
     steps:
       - uses: actions/checkout@v7
       - uses: r-lib/actions/setup-r@v2
@@ -337,26 +504,19 @@ jobs:
           extra-packages: url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz, any::covr, local::.
       - name: coverage of the shard's test files
         env:
-          SHARD: ${{ matrix.shard }}
+          FILES: ${{ matrix.shard.files }}
         run: |
-          if [ "$SHARD" = rest ]; then
-            files=$(Rscript tools/build_test_map.R --list | grep -vxF -f <(tr ' ' '\n' <<< "$SHARDS" | grep -v '^$') | paste -sd, -)
-          else
-            files=$SHARD
-          fi
-          echo "test files: $files"
-          Rscript tools/build_test_map.R --files "$files" --out-dir "$RUNNER_TEMP/map"
-      - id: name
-        run: echo "name=map-$(echo '${{ matrix.shard }}' | cut -d, -f1)" >> "$GITHUB_OUTPUT"
+          echo "test files: $FILES"
+          Rscript tools/build_test_map.R --files "${FILES// /,}" --out-dir "$RUNNER_TEMP/map"
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.name.outputs.name }}
+          name: map-${{ matrix.shard.name }}
           path: ${{ runner.temp }}/map
           if-no-files-found: error
 
   test-map:
-    # merges the shards into tests/test-map.tsv and tests/coverage-summary.tsv; when they changed, opens (or updates) a
-    # pull request with them. A pull request opened with GITHUB_TOKEN starts no workflow: close and reopen it (or push
+    # merges the shards into tests/test-map.tsv, tests/coverage-summary.tsv and tests/test-times.tsv; when they changed,
+    # opens (or updates) a pull request with them. A pull request opened with GITHUB_TOKEN starts no workflow: close and reopen it (or push
     # to it) to run CI. Needs "Allow GitHub Actions to create and approve pull requests" in the repository settings.
     needs: test-map-shard
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
@@ -378,26 +538,30 @@ jobs:
         run: |
           Rscript tools/build_test_map.R --merge "$RUNNER_TEMP/map"
           { echo "### R line coverage per file"; echo; echo '```'; cat tests/coverage-summary.tsv; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          git diff --stat -- tests/test-map.tsv tests/coverage-summary.tsv
-      - uses: peter-evans/create-pull-request@v7
+          git diff --stat -- tests/test-map.tsv tests/coverage-summary.tsv tests/test-times.tsv
+      - uses: peter-evans/create-pull-request@v8
         if: github.ref == 'refs/heads/main'
         with:
           branch: auto/test-map
           add-paths: |
             tests/test-map.tsv
             tests/coverage-summary.tsv
+            tests/test-times.tsv
           commit-message: "tests: rebuild the coverage test map"
           title: "Rebuild the coverage test map"
           body: |
             The weekly `test-map` job rebuilt `tests/test-map.tsv` (which R test files run each function; read by
-            `tools/select_tests.R`) and `tests/coverage-summary.tsv` (line coverage per R file) from covr.
+            `tools/select_tests.R`), `tests/coverage-summary.tsv` (line coverage per R file) and `tests/test-times.tsv`
+            (run time of each test file under covr; read by `tools/shard_tests.R` to pack the `r-tests` shards) from covr.
             This pull request was opened with GITHUB_TOKEN, so no CI ran on it: close and reopen it to run CI.
           delete-branch: true
 
   ci-ok:
-    # one status check for branch protection: fails when a job failed or was cancelled; skipped jobs count as passed
+    # one status check for branch protection: fails when a job failed or was cancelled (a matrix job such as `r-tests`
+    # fails when any of its shards does); skipped jobs count as passed
     if: always()
-    needs: [consistency, lint, changes, python, integration, r-cmd-check, r-tests, pkgdown-check, test-map-shard, test-map]
+    needs: [consistency, lint, changes, python, integration, r-cmd-check, plan-tests, r-tests, r-tests-sum, pkgdown-check,
+            test-map-shard, test-map]
     runs-on: ubuntu-latest
     steps:
       - name: all jobs passed or were skipped

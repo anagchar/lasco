@@ -28,6 +28,16 @@ hm_total_labels = function(max_cn = 8) {
 # fill colours of the minor allele, keyed by its copies: 0 (LOH), 1 (the diploid baseline), 2 or more
 hm_minor_colours = function() c("0" = "#111111", "1" = HM_NEUTRAL, "2" = "#3d9a8b")
 hm_minor_labels = function() c("0 (LOH)", "1", "2 or more")
+# colour keys of a total copy number and of the minor allele's copies (names of hm_total_colours() and
+# hm_minor_colours()), relative to the chromosome's baseline: 2 copies, 1 on haploid chromosomes (ploidy 1), where the
+# minor-allele key is the baseline's "1"
+hm_total_key = function(total, ploidy, max_cn = 8L) {
+  as.character(pmax(pmin(pmin(total, max_cn) - fifelse(ploidy == 1L, 1L, 2L), max_cn - 2L), -2L))
+}
+hm_minor_key = function(minor, ploidy) fifelse(ploidy == 1L, "1", as.character(pmin(minor, 2L)))
+# a key with the suffix "f" (its colour blended toward white) where `faded`, except at the layer's baseline key
+# (`neutral`), which stays grey: blended toward white it would read as a pale streak
+hm_fade_key = function(key, faded, neutral) paste0(key, fifelse(faded & key != neutral, "f", ""))
 # a colour blended toward white (w = 0.6: 60 % of the way)
 hm_blend = function(col, w = 0.6) {
   m = grDevices::col2rgb(col)
@@ -398,15 +408,13 @@ plot_cn_heatmap = function(x, loh = c("auto", "strip", "panel", "none"), inherit
   s = to_genome(s, g)
   s = s[order(-(end - start))]
   fade = inherited == "faded"
-  tot = pmin(s$major + s$minor, max_cn)
-  base_t = fifelse(s$ploidy == 1L, 1L, 2L)
-  s[, tkey := as.character(pmax(pmin(tot - base_t, max_cn - 2L), -2L))]
-  s[, mkey := fifelse(ploidy == 1L, "1", as.character(pmin(minor, 2L)))]
+  s[, tkey := hm_total_key(major + minor, ploidy, max_cn)]
+  s[, mkey := hm_minor_key(minor, ploidy)]
   s[, f := fade & faded]
   # a call at the baseline stays the neutral grey when faded (a copy-neutral LOH call in the total layer, a gain with
   # one minor copy in the minor-allele layer): blended toward white it would read as a pale streak
-  s[, tfill := paste0("t", tkey, fifelse(f & tkey != "0", "f", ""))]
-  s[, mfill := paste0("m", mkey, fifelse(f & mkey != "1", "f", ""))]
+  s[, tfill := paste0("t", hm_fade_key(tkey, f, "0"))]
+  s[, mfill := paste0("m", hm_fade_key(mkey, f, "1"))]
 
   tcols = hm_total_colours(max_cn)
   mcols = hm_minor_colours()
