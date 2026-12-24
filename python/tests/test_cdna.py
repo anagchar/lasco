@@ -318,3 +318,22 @@ def test_collapse_and_unit_votes():
     # cell 0 umi 7 in (ps 5, bin 0): snp0 alt on hapA -> A, snp1 alt on hapB -> B: a tie, no vote;
     # (ps 5, bin 1): snp2 ref with alt on hapA -> B; the unphased snp3 never votes; cell 1: snp0 ref -> B
     assert v.to_dict("list") == {"cell": [0, 1], "ps": [5, 5], "bin_start": [100_000, 0], "nA": [0, 0], "nB": [1, 1]}
+
+
+def test_alleles_cdna_cram(genome, cdna_bam, cdna_vcf, barcode_map, tmp_path, monkeypatch):
+    """alleles-cdna on a CRAM of the cDNA BAM: needs --reference (or REF_PATH), then the same counts and votes."""
+    import pysam
+    monkeypatch.delenv("REF_PATH", raising=False); monkeypatch.delenv("REF_CACHE", raising=False)
+    cram = tmp_path / "cdna.cram"
+    pysam.samtools.view("-C", "-T", str(genome / "genome.fa"), "-o", str(cram), str(cdna_bam), catch_stdout=False)
+    pysam.samtools.index(str(cram))
+    assert main(cdna_args(genome, cdna_bam, cdna_vcf, barcode_map, tmp_path / "bam")) == 0
+    with pytest.raises(SystemExit, match="is a CRAM"):
+        main(cdna_args(genome, cram, cdna_vcf, barcode_map, tmp_path / "cram"))
+    assert main(cdna_args(genome, cram, cdna_vcf, barcode_map, tmp_path / "cram",
+                          extra=("--reference", str(genome / "genome.fa")))) == 0
+    pa, pb = tmp_path / "bam" / "partials_cdna" / "chr2", tmp_path / "cram" / "partials_cdna" / "chr2"
+    assert snp_counts(pa) == snp_counts(pb)
+    pd.testing.assert_frame_equal(pd.read_csv(pa / "votes.tsv", sep="\t"), pd.read_csv(pb / "votes.tsv", sep="\t"))
+    assert (json.loads((pa / "params.json").read_text())["counts"]
+            == json.loads((pb / "params.json").read_text())["counts"])

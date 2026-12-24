@@ -1,5 +1,15 @@
 # lasco (development version)
 
+* **Extractor: CRAM input (new option `--reference`).** `extract`, `run`, `alleles-cdna`, `index-check` and `merge`
+  read a CRAM wherever they read a BAM; htslib tells the two apart by the file's first bytes. A CRAM is decoded
+  against the FASTA it was written against: `--reference`, by default `--fasta` (also under `--no-gc`); `alleles-cdna`
+  has no `--fasta` and needs `--reference` for a CRAM. Without one, and without htslib's `REF_PATH` / `REF_CACHE`,
+  the extraction stops before reading any record. A FASTA other than the CRAM's stops on htslib's MD5 check, with an
+  error that names the reference. The index of a CRAM is `<cram>.crai`, and `index-check --reindex` writes one. A
+  BAM never needs a reference: `--reference` is ignored for it and the FASTA is not looked at under `--no-gc`. Reads
+  without base qualities (QUAL `*`, as in some lossy CRAMs) are, as before for a BAM, not filtered by `--min-bq`.
+  The reference used is recorded in `params.json` (`reference`). Nothing changes for BAM input.
+
 * **Copy-number heatmap: optional white space between rows and a full minor-allele strip under a line (new
   arguments `row_gap` and `strip_line` of `plot_cn_heatmap()`).** Nothing changes by default (`row_gap = 0`,
   `strip_line = NA`). `row_gap` separates the rows by white space, as a fraction of the row height; the rows stay

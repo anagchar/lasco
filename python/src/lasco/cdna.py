@@ -63,57 +63,62 @@ def scan_cdna(bam_path: str, chrom: str, cells: list[str], acc, rna2atac: dict, 
     n_mapped_direct / n_mapped_via_map (listed cells reached without / with the map), n_no_seq, n_no_cigar,
     n_reads_with_snp (reads of listed cells with at least one SNP observation). `reference`: the FASTA of a CRAM
     input."""
-    from .bam import open_alignments
+    from .bam import open_alignments, is_cram, cram_read_error
     cidx = {c: i for i, c in enumerate(cells)}
     umis = {}
     o_cell, o_umi, o_snp, o_al = array("i"), array("q"), array("i"), array("b")
     c = dict(n_reads=0, n_skipped_flag=0, n_mapq_fail=0, n_no_cb=0, n_no_umi=0, n_unmapped_barcode=0,
              n_mapped_direct=0, n_mapped_via_map=0, n_no_seq=0, n_no_cigar=0, n_reads_with_snp=0)
-    with open_alignments(bam_path, index_filename=index_filename, reference=reference) as bf:
-        if chrom not in bf.references:
-            raise SystemExit(f"{chrom} is not a reference of the cDNA BAM {bam_path}")
-        for r in bf.fetch(chrom):
-            c["n_reads"] += 1
-            if r.flag & SKIP_FLAGS:
-                c["n_skipped_flag"] += 1
-                continue
-            if r.mapping_quality < min_mapq:
-                c["n_mapq_fail"] += 1
-                continue
-            if not r.has_tag(cb_tag):
-                c["n_no_cb"] += 1
-                continue
-            ub = r.get_tag(umi_tag) if r.has_tag(umi_tag) else None
-            if not ub:
-                c["n_no_umi"] += 1
-                continue
-            cb = str(r.get_tag(cb_tag))
-            a = rna2atac.get(cb, rna2atac.get(_strip1(cb))) if rna2atac else None
-            if a is not None:            # a GEX barcode of the map: only its ATAC partner can be the cell
-                ci = cidx.get(a)
-                if ci is not None:
-                    c["n_mapped_via_map"] += 1
-            else:                        # no map, or a barcode the map does not list: looked up as it is
-                ci = cidx.get(cb, cidx.get(_strip1(cb)))
-                if ci is not None:
-                    c["n_mapped_direct"] += 1
-            if ci is None:
-                c["n_unmapped_barcode"] += 1
-                continue
-            if r.reference_end is None or r.cigartuples is None:
-                c["n_no_cigar"] += 1
-                continue
-            if r.query_length == 0 or r.query_sequence is None:
-                c["n_no_seq"] += 1
-                continue
-            obs = acc.observe(r, r.reference_start, r.reference_end)
-            if not obs:
-                continue
-            c["n_reads_with_snp"] += 1
-            uh = umis.setdefault(str(ub), len(umis))
-            for s, al in obs:
-                if al < 2:
-                    o_cell.append(ci); o_umi.append(uh); o_snp.append(s); o_al.append(al)
+    try:
+        with open_alignments(bam_path, index_filename=index_filename, reference=reference) as bf:
+            if chrom not in bf.references:
+                raise SystemExit(f"{chrom} is not a reference of the cDNA BAM {bam_path}")
+            for r in bf.fetch(chrom):
+                c["n_reads"] += 1
+                if r.flag & SKIP_FLAGS:
+                    c["n_skipped_flag"] += 1
+                    continue
+                if r.mapping_quality < min_mapq:
+                    c["n_mapq_fail"] += 1
+                    continue
+                if not r.has_tag(cb_tag):
+                    c["n_no_cb"] += 1
+                    continue
+                ub = r.get_tag(umi_tag) if r.has_tag(umi_tag) else None
+                if not ub:
+                    c["n_no_umi"] += 1
+                    continue
+                cb = str(r.get_tag(cb_tag))
+                a = rna2atac.get(cb, rna2atac.get(_strip1(cb))) if rna2atac else None
+                if a is not None:            # a GEX barcode of the map: only its ATAC partner can be the cell
+                    ci = cidx.get(a)
+                    if ci is not None:
+                        c["n_mapped_via_map"] += 1
+                else:                        # no map, or a barcode the map does not list: looked up as it is
+                    ci = cidx.get(cb, cidx.get(_strip1(cb)))
+                    if ci is not None:
+                        c["n_mapped_direct"] += 1
+                if ci is None:
+                    c["n_unmapped_barcode"] += 1
+                    continue
+                if r.reference_end is None or r.cigartuples is None:
+                    c["n_no_cigar"] += 1
+                    continue
+                if r.query_length == 0 or r.query_sequence is None:
+                    c["n_no_seq"] += 1
+                    continue
+                obs = acc.observe(r, r.reference_start, r.reference_end)
+                if not obs:
+                    continue
+                c["n_reads_with_snp"] += 1
+                uh = umis.setdefault(str(ub), len(umis))
+                for s, al in obs:
+                    if al < 2:
+                        o_cell.append(ci); o_umi.append(uh); o_snp.append(s); o_al.append(al)
+    except OSError as e:   # a CRAM read with another reference stops on an MD5 mismatch
+        if is_cram(bam_path):
+            raise cram_read_error(bam_path, reference, e) from None
+        raise
     obs = {"cell": np.frombuffer(o_cell, dtype=np.int32) if len(o_cell) else np.zeros(0, np.int32),
            "umi": np.frombuffer(o_umi, dtype=np.int64) if len(o_umi) else np.zeros(0, np.int64),
            "snp": np.frombuffer(o_snp, dtype=np.int32) if len(o_snp) else np.zeros(0, np.int32),

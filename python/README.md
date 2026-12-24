@@ -100,8 +100,8 @@ Commands:
 
 Notes:
 
-- Before the BAM pass, `extract` and `run` stop on a missing or older BAM index (`.bai` or `.csi`) and check that
-  the contig names of `--snps` match the BAM (`chr2`, not `2`).
+- Before the BAM pass, `extract` and `run` stop on a missing or older BAM index (`.bai` or `.csi`; `.crai` for a
+  CRAM) and check that the contig names of `--snps` match the BAM (`chr2`, not `2`).
 - `--snps`: phased genotypes without a `PS` field (e.g. population phasing) form one phase set per contig, with a
   warning: population-only phasing has switch errors every few megabases, so read-based phase sets are preferable.
   The yaml key of `--vcf-sample` is `vcf_sample`.

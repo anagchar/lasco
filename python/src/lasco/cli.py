@@ -160,8 +160,7 @@ def resolve_inputs(a):
         v = getattr(a, k, None)
         if v:
             ref[k] = v
-    # FASTA to decode a CRAM: --reference, else the GC FASTA (kept for decoding under --no-gc)
-    d["reference"] = getattr(a, "reference", None) or ref.get("fasta")
+    gc_fasta = ref.get("fasta")   # before --no-gc clears it: a CRAM may still need it for decoding
     if getattr(a, "no_gc", False):
         ref["fasta"] = None
     if getattr(a, "no_trf", False):
@@ -179,14 +178,31 @@ def resolve_inputs(a):
         raise SystemExit("need --bam and --out (or --config with --sample)")
     if d["barcodes"] is None:
         raise SystemExit("need --barcodes (whitelist) or a sample with `barcodes` in the yaml")
-    for k in ("bam", "barcodes", "snps", "peaks", "barcode_map", "reference"):
+    for k in ("bam", "barcodes", "snps", "peaks", "barcode_map"):
         if d[k] and not Path(d[k]).exists():
             raise SystemExit(f"--{k.replace('_', '-')} not found: {d[k]}")
-    from .bam import check_cram_reference
-    check_cram_reference(d["bam"], d["reference"])
+    d["reference"] = _cram_reference(d["bam"], getattr(a, "reference", None), gc_fasta)
     if d["peaks"] and not Path(d["peaks"]).is_file():
         raise SystemExit(f"--peaks must be a BED file, not a directory: {d['peaks']}")
     return d
+
+
+def _cram_reference(bam: str, reference: str | None, gc_fasta: str | None) -> str | None:
+    """The FASTA to decode `bam` with: --reference when given; for a CRAM without it, the GC FASTA (--fasta /
+    reference.fasta, also under --no-gc); None for a BAM without --reference (a BAM never needs one, so the GC FASTA
+    is then not looked at). Fails (SystemExit) when the chosen file does not exist, or when a CRAM has none and
+    htslib has no REF_PATH / REF_CACHE."""
+    from .bam import is_cram, check_cram_reference
+    if reference:
+        if not Path(reference).exists():
+            raise SystemExit(f"--reference not found: {reference}")
+    elif gc_fasta and is_cram(bam):
+        if not Path(gc_fasta).exists():
+            raise SystemExit(f"--fasta (or reference.fasta of the yaml) not found: {gc_fasta}; the CRAM {bam} needs "
+                             f"it to decode its reads (or give --reference)")
+        reference = gc_fasta
+    check_cram_reference(bam, reference)
+    return reference
 
 
 def _bam_references(bam, index):
