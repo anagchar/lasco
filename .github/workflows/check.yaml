@@ -539,7 +539,7 @@ jobs:
           Rscript tools/build_test_map.R --merge "$RUNNER_TEMP/map"
           { echo "### R line coverage per file"; echo; echo '```'; cat tests/coverage-summary.tsv; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           git diff --stat -- tests/test-map.tsv tests/coverage-summary.tsv tests/test-times.tsv
-      - uses: peter-evans/create-pull-request@v7
+      - uses: peter-evans/create-pull-request@v8
         if: github.ref == 'refs/heads/main'
         with:
           branch: auto/test-map
